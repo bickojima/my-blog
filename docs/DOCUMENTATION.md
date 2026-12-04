@@ -88,6 +88,7 @@
 
 | 1.79 | 2026-09-24 | Issue #154完了。2026-09-24にCloudflareダッシュボードのスクリーンショットで、残っていた未確認項目（Build system version）を含むPagesビルド環境の全項目を確認: Build system version **Version 3**、Build command `npm run build`、Build output `dist`、Root directory 未設定（空）、Build comments Enabled、Build cache Disabled、Production branch `main`、Automatic deployments Enabled、Build watch paths `*`。`scripts/dependency-freshness.config.json`の手動確認項目を全て`reviewed`に記録し`unverified`を空配列にした（`lastReviewed: 2026-09-24`）。`node scripts/check-dependency-freshness.mjs`を実行し`MANUAL_PARTIAL`警告が解消（`MANUAL_REVIEWED`のみ）したことを確認。次回の手動確認は`manualReviewIntervalDays`（既定92日、四半期）以内に実施する運用を明記。2.5.1章のデプロイ設定表・4.11.1章棚卸し表・4.11.5章更新手順を更新。`CF_PAGES_BRANCH=staging`・`CF_PAGES_BRANCH=main`の両方でVitest全件PASSを確認（765件、件数変更なし）。QA: `docs/qa-2026-09-24-issue154-pages-build-env.md`。
 | 1.80 | 2026-09-24 | Issue #162: リリースPR #161（head=staging）のマージで`delete_branch_on_merge=true`によりstagingが自動削除された事故（復旧済み、#155コメントに記録）の恒久対策として、GitHubリポジトリruleset `protect-main-staging`（id `23934351`）を作成・有効化した。対象は`refs/heads/main`・`refs/heads/staging`、ルールは`deletion`（削除禁止）・`non_fast_forward`（force push禁止）、bypass対象なし。必須ステータスチェックは設定しない（Decap CMSの直接コミットを妨げないため、Issue #128と同じ判断）。使い捨てブランチによる自己テスト（削除push拒否・force push拒否・GitHub Contents APIによるfast-forwardコミット成功・`delete_branch_on_merge=true`下でのPR #164〔テスト用〕マージ後もhead残存）を実施し、`delete_branch_on_merge`を再度`true`に戻した。4.6.7章に緊急時の履歴修復手順（所有者承認→ruleset一時disabled→`--force-with-lease`→active復帰→自己テスト再実行）を追加。4.5章にBug #56を5 Whysとともに追記（再発防止テストはリポジトリ設定のためコード化不可、ruleset自己テストで代替）。テスト件数変更なし（765 Vitest）。 |
+| 1.81 | 2026-12-03 | 端末監視（agent-rules#14）が検知した npm の脆弱性3件（cross-spawn critical〔GHSA-ghv9-86vm-4v8m、devDependency serve 経由〕、astro〔GHSA-mh32-jxcr-mh9f / GHSA-r3h5-4585-7x3w〕、fast-xml-parser〔GHSA-474x-hrwr-fgx4 / GHSA-7cfw-w2rf-f3jc、@astrojs/rss 経由〕）を `npm audit fix --package-lock-only` で解消（astro 7.3.3→7.4.14、cross-spawn 7.0.6→7.1.2、fast-xml-parser 5.11.1→5.12.1。package.json の依存宣言は変更なし。astro 7.4 に伴う推移依存の変動は版変更92件・追加17件・削除32件〔esbuild 一式の削除、devalue 5→6・p-queue 9→10 などのメジャー更新、vite 8.3.5→8.4.1 を含む〕。削除された esbuild 等をリポ内コードは直接 import していない）。astro 7.4 系は engines.node `>=22.23.4` を要求し CLI が版を照合して終了するため、`.nvmrc`（22.23.2）のままでは Cloudflare Pages のビルドが失敗することを提示前レビューで検出（Bug #57、5 Whys は4.5章）。node-build 定義の存在と公開からの猶予14日超過（2026-11-11公開）を確認のうえ `.nvmrc`・`engines` を 22.23.5 へ更新。Node 22.23.2 で `Node.js v22.23.2 is not supported by Astro!` の失敗を再現し、22.23.5 で `npm run build` 成功、staging（旧依存・Node 22.23.2）とのビルド生成物 `dist/` の差分0件を確認。再発防止に `tests/node-engines.test.mjs`（31件）を追加。Vitest 765→796件 |
 
 ## システム変更履歴
 
@@ -816,7 +817,7 @@ my-blog/
 
 | 分類 | 技術 | バージョン | 用途 |
 | :--- | :--- | :--- | :--- |
-| SSG | Astro | v7.3.3 | 静的サイト生成 |
+| SSG | Astro | v7.4.14 | 静的サイト生成 |
 | CMS | Decap CMS | v3.16.3 | コンテンツ管理 |
 | ホスティング | Cloudflare Pages | - | 静的配信 + Functions |
 | 認証 | GitHub OAuth App | - | CMS管理者認証 |
@@ -1173,7 +1174,7 @@ GitHub Settings > Developer settings > OAuth Apps で環境ごとに個別のア
 | Build comments | Enabled（2026-09-24 確認） |
 | Build cache | Disabled（2026-09-24 確認） |
 | Build watch paths | `*`（2026-09-24 確認） |
-| Node.js バージョン | 22.23.2以上（`.nvmrc`・`package.json` engines ともに 22.23.2 を指定。CI は Node 22 の最新パッチを使用）。2026-09-23公開の22.23.3はCloudflare Pagesのnode-build (asdf)に定義が無くビルド失敗したため22.23.2に固定（Bug #55）。`NODE_VERSION` は2026-09-24のビルドログで未設定（`.nvmrc`を使用）と確認済み。Build system version を含むビルド環境の手動確認項目はすべて確認済み（Issue #154、4.11章の四半期手動確認で記録） |
+| Node.js バージョン | 22.23.5以上（`.nvmrc`・`package.json` engines ともに 22.23.5 を指定。CI は Node 22 の最新パッチを使用）。astro 7.4 系が `>=22.23.4` を要求するため 2026-12-03 に 22.23.2 から更新（Bug #57。`tests/node-engines.test.mjs` が依存の engines.node と `.nvmrc` の整合を検査）。2026-09-23公開の22.23.3はCloudflare Pagesのnode-build (asdf)に定義が無くビルド失敗した経緯がある（Bug #55）。`NODE_VERSION` は2026-09-24のビルドログで未設定（`.nvmrc`を使用）と確認済み。Build system version を含むビルド環境の手動確認項目はすべて確認済み（Issue #154、4.11章の四半期手動確認で記録） |
 
 #### テストゲート（Issue #128）
 
@@ -1885,6 +1886,7 @@ GitHubリポジトリが利用可能な場合、以下の手順でシステム�
 | 54 | 2026-09-24 | Decap CMS 3.16.3 の包括検証でT07/T50の編集画面が空でもPASSした | Git Trees APIのnested folder応答を模擬するfixtureがrepository-relative pathとfolder-relative childrenに合っておらず、blobがentryに解決されなかった。合否条件もeditor container/route到達だけで既存内容の読込を検証していなかった | Git Trees fixtureを実際のAPI階層応答に合わせ、CMSエディタで既存タイトル・本文が表示される必須assertionを加えた。実クリックを維持し、エラーや空フォームはFAILとする | 包括E2E T07/T50、`tests/e2e/cms-operations.spec.ts` E-29。Bug #54 5 Whysは本章後段 |
 | 55 | 2026-09-24 | Issue #153のPR #157（`.nvmrc`/`engines`を22.23.3へ更新）をstagingへマージ後、Cloudflare Pagesのstagingビルドが `node-build: definition not found: 22.23.3` で失敗した。Node.js 22.23.3は2026-09-23公開で、Cloudflare Pagesがビルド環境の取得に使うasdf/node-buildにはまだバージョン定義ファイルが無かった（`https://github.com/nodenv/node-build/tree/master/share/node-build`に`22.23.2`はあるが`22.23.3`は無いことを確認）。stagingの配信は旧版（Decap CMS 3.16.2）のまま更新されなかった | Node.jsパッチのバージョン選定を「endoflife.dateのサイクル最新」だけで行い、Cloudflare Pagesの実際のビルド環境（asdf/node-build）がその最新パッチに対応しているかを確認していなかった。既存のSEC-40依存鮮度チェックも「固定パッチが最新より古い」ことしか判定せず、「最新パッチが公開直後でビルド環境に未対応」というケースを考慮していなかったため、`.nvmrc`を最新パッチへ追従することを妨げる仕組みが無かった | `.nvmrc`・`engines`をnode-build定義済みの22.23.2へ戻した。SEC-40の判定ロジックに猶予期間`nodePatchGraceDays`（既定14日）を追加し、Node.js最新パッチの公開からこの日数未満は`NODE_PATCH_BEHIND`（要追従）ではなく`NODE_PATCH_TOO_NEW`（情報記録のみ）にして、公開直後のパッチへ誤って追従させないようにした。運用手順（4.11.5章）に、`.nvmrc`更新前にnode-build定義の存在を確認する手順を明記した | `tests/dependency-freshness.test.mjs`（猶予期間内は`NODE_PATCH_TOO_NEW`になり`NODE_PATCH_BEHIND`を出さないこと、猶予期間超過後は`NODE_PATCH_BEHIND`に戻ること、公開日未取得時は猶予を適用しないこと、の3件）。Bug #55 5 Whysは本章後段 |
 | 56 | 2026-09-24 | main/staging に自動削除保護がなく、`delete_branch_on_merge=true` の状態で staging を head にしたリリース PR #161 をマージした際に staging ブランチが自動削除された（復旧済み、経緯は #155 のコメントに記録）。Issue #162 として恒久対策のリポジトリ ruleset（4.6.7章）を導入した | 4.6.1章のリリース手順は「staging を head にした PR を main へマージする」ことのみを定め、GitHub の `delete_branch_on_merge`（マージ後の head ブランチ自動削除）設定がリリース対象の staging 自体にも無条件に適用される、というリポジトリ設定と運用手順の組み合わせを想定していなかった | 恒久対策はコードの再発防止テストでは表現できない（リポジトリ設定そのものであるため）。GitHub リポジトリ ruleset `protect-main-staging`（`deletion` 禁止・`non_fast_forward` 禁止、bypass 対象なし）を作成・有効化し、ruleset の自己テスト手順（4.6.7章）でブランチ削除・force push の拒否と、リリース PR マージ後も head（staging）が残ることを都度確認する運用に切り替えた | リポジトリ設定のためコードのテストは不可。4.6.7章の ruleset 自己テスト手順（削除 push 拒否・force push 拒否・fast-forward コミット成功・PR マージ後の head 残存の4項目）で代替する |
+| 57 | 2026-12-03 | npm の脆弱性解消（astro 7.3.3→7.4.14）の lockfile 更新で、astro・@astrojs/telemetry・@astrojs/prism が engines.node `>=22.23.4` を要求するようになった。`.nvmrc` は 22.23.2 のままで、Cloudflare Pages のビルドが `astro build` で必ず失敗する状態だった（staging へのマージ前に提示前レビューで検出。配信への影響なし） | ローカル検証を `.nvmrc` ではなく端末の既定 Node（26 系）で行っていたため、依存が要求する Node 下限と `.nvmrc` の不一致が検証に現れなかった。`npm ci` の EBADENGINE は警告のみで止まらず、engines の整合を検査するテストも無かった | `.nvmrc`・`engines` を node-build 定義済みで猶予14日を過ぎた 22.23.5 へ更新。4.11.5章に「依存更新の後は `.nvmrc` の Node で `npm run build` を実行する」を追記 | `tests/node-engines.test.mjs`（31件: 範囲判定ロジック18件〔既知の悪い例 22.23.2 対 `>=22.23.4` の検出、部分指定の `>`・`<=` を含む〕、未対応形式〔ハイフン範囲・プレリリース〕を黙って通さず例外にする2件、os 指定〔否定 `!xxx` を含む〕で Linux に入るかの判定8件、`.nvmrc` が完全なパッチ版であること、`package.json`・lock の engines が `>=.nvmrc` と一致すること、Linux で入る全依存の engines.node を `.nvmrc` が満たすこと）。`.nvmrc` を 22.23.2 に戻すと astro 等3件を名指しで FAIL にすることを確認済み |
 
 Bug #53 の5 Whys: (1) なぜ許可外metadataがmainへ入ったか—PRマージcommitのauthor/committerを検査しなかった。(2) なぜ検査しなかったか—CIは内容とビルドだけを検証していた。(3) なぜ内容検証で防げなかったか—Git identityはファイル内容ではない。(4) なぜローカルhookで防げなかったか—GitHub上のPR作成・マージやCMS経由のcommitにはローカルhookが適用されない。(5) なぜ再発可能だったか—main/stagingへ入る差分をサーバー側で検査する統制がなかった。SEC-42のCIゲートを追加し、通常差分・force-push・base SHA欠損を別々に監査する。
 
@@ -1995,6 +1997,16 @@ Bug #53 の5 Whys: (1) なぜ許可外metadataがmainへ入ったか—PRマー�
 5. なぜ再発を防ぐ仕組みがなかったか: ブランチ削除を防ぐ手段（GitHub リポジトリ ruleset や分岐保護ルール）がこれまで導入されておらず、`delete_branch_on_merge` という便利機能のリスクを相殺する仕組みが存在しなかったため。
 
 **根本対策:** GitHub リポジトリ ruleset `protect-main-staging`（id `23934351`）を作成・有効化し、`refs/heads/main`・`refs/heads/staging` に `deletion`（削除禁止）・`non_fast_forward`（force push 禁止）を適用した（bypass 対象なし）。これにより `delete_branch_on_merge` が有効なままでも、リリース PR のマージで staging が自動削除されなくなる。詳細・自己テスト結果・緊急時の修復手順は4.6.7章を参照。
+
+**Bug #57 5 Whys（2026-12-03、npm 脆弱性解消の提示前レビューで発見）:**
+
+1. なぜ Cloudflare Pages のビルドが失敗する状態になったか: `npm audit fix` で astro が 7.4.14 に上がり、astro の CLI（`bin/astro.mjs`）が `>=22.23.4` を照合して Node 22.23.2（`.nvmrc`）では `process.exit(1)` するため。
+2. なぜ `.nvmrc` を上げないまま lockfile を更新したか: `npm audit fix --package-lock-only` は依存の engines と `.nvmrc` の整合を見ず、`npm ci` の EBADENGINE も警告で終わるため、更新作業の中で不一致が表に出なかった。
+3. なぜローカル検証で気づかなかったか: `npm test`・`npm run build:raw` を端末の既定 Node（26.12.1）で実行しており、Pages と同じ `.nvmrc` の Node で検証していなかった。
+4. なぜ既存の検査で拾えなかったか: SEC-40（`check-dependency-freshness.mjs`）は `.nvmrc` の鮮度・EOL と宣言箇所のメジャー一致を見るが、npm 依存側の engines.node 下限とは突き合わせていなかった。
+5. なぜその突き合わせが無かったか: これまでの依存更新（Astro 7.3.3 への更新〔`>=22.12.0`〕など）では依存の要求が `.nvmrc` より低く、パッチ単位の下限引き上げが起きた前例が無かったため。
+
+**根本対策:** `.nvmrc`・`engines` を 22.23.5 へ上げ、22.23.5 での `npm run build` 成功と生成物の差分0件を確認した。`tests/node-engines.test.mjs` で lockfile の全依存（Linux で入るもの）の engines.node を `.nvmrc` が満たすことを常時検査し、4.11.5章に「依存更新後は `.nvmrc` の Node でビルドする」を追記した。
 
 ### 4.5.1 既知の制限事項（Bug #48関連: url-map.json対策の適用範囲）
 
@@ -2607,7 +2619,7 @@ SEC-40（Issue #132）。`npm audit` と Dependabot は npm 依存グラフと G
 | GitHub Actions `actions/checkout` | v4.4.0（`ci.yml`）／v7.0.1（`dependency-freshness.yml`） | commit SHA＋`# vX.Y.Z` コメント（`ci.yml` は SEC-36 / Issue #117 項目3 で固定済み） | GitHub API `releases/latest` | 各リポジトリの Releases。実行ランタイム（Node）の非推奨告知は GitHub Changelog | Dependabot PR（staging 向け）をレビューしてマージ（SHA とバージョンコメントを同時に更新） | 週次＋Dependabot |
 | GitHub Actions `actions/setup-node` | v4.4.0（`ci.yml`）／v7.0.0（`dependency-freshness.yml`） | 同上 | 同上 | 同上 | 同上 | 週次＋Dependabot |
 | GitHub Actions `actions/upload-artifact` / `actions/download-artifact` | v7.0.1 / v8.0.1 | commit SHA＋バージョンコメント（`dependency-freshness.yml`） | 同上 | 同上 | 同上 | 週次＋Dependabot |
-| Node.js | 22 系（`.nvmrc` 22.23.2、`engines` `>=22.23.2`、CI `node-version: '22'`、週次ジョブは `.nvmrc`）。2026-09-23公開の22.23.3はCloudflare Pagesのnode-build未対応でPagesビルドが失敗したため22.23.2で据え置き（Bug #55） | `.nvmrc`（Cloudflare Pages とローカル）・`package.json` engines・CI | endoflife.date `api/v1/products/nodejs` の該当サイクル `latest`／`latest.date`（公開日、猶予判定に使用） | endoflife.date（Node.js 公式リリーススケジュール）。22 系は 2027-04-30 EOL。加えて node-build（asdf、Cloudflare Pages が使用）の定義有無を https://github.com/nodenv/node-build/tree/master/share/node-build で確認する（自動判定対象外、`.nvmrc` 更新前の手動確認） | 4.11.5章 | 週次（node-build 定義確認は `.nvmrc` 更新の都度、手動） |
+| Node.js | 22 系（`.nvmrc` 22.23.5、`engines` `>=22.23.5`、CI `node-version: '22'`、週次ジョブは `.nvmrc`）。2026-12-03 に astro 7.4 系の要求（`>=22.23.4`）に合わせ 22.23.2 から更新（Bug #57）。2026-09-23公開の22.23.3はCloudflare Pagesのnode-build未対応でPagesビルドが失敗した経緯がある（Bug #55） | `.nvmrc`（Cloudflare Pages とローカル）・`package.json` engines・CI | endoflife.date `api/v1/products/nodejs` の該当サイクル `latest`／`latest.date`（公開日、猶予判定に使用） | endoflife.date（Node.js 公式リリーススケジュール）。22 系は 2027-04-30 EOL。加えて node-build（asdf、Cloudflare Pages が使用）の定義有無を https://github.com/nodenv/node-build/tree/master/share/node-build で確認する（自動判定対象外、`.nvmrc` 更新前の手動確認） | 4.11.5章 | 週次（node-build 定義確認は `.nvmrc` 更新の都度、手動） |
 | Cloudflare Pages ビルドイメージ・`NODE_VERSION` | 2026-09-24 ダッシュボードのスクリーンショットで全項目確認済み（Issue #154）: Build system version **Version 3**、Build command `npm run build`、Build output `dist`、Root directory 未設定（空）、Build comments Enabled、Build cache Disabled、Production branch `main`、Automatic deployments Enabled、Build watch paths `*`。同日のビルドログで `NODE_VERSION` は**未設定**（`.nvmrc` の値を使用）と確認。`unverified` 項目なし | ダッシュボード設定（API 未連携）・Pages ビルドログ | Cloudflare ダッシュボード Settings > Build、デプロイログ | Cloudflare Pages Build image ドキュメント（旧イメージの廃止告知） | 4.11.5章。次回確認は `manualReviewIntervalDays`（92日、四半期）以内、またはビルドイメージ変更の告知時に `scripts/dependency-freshness.config.json` の `lastReviewed`・`reviewed`・`unverified` を更新 | 四半期（92日）の手動確認（期限超過・未記録・`unverified` 残存で warning） |
 
 対象外: `https://github.com` / `api.github.com`（OAuth・API のエンドポイントであり依存ライブラリではない）、`wrangler.toml` の `compatibility_date`（Workers の互換性日付で EOL の概念がない）、`skills-lock.json`（開発補助のエージェントスキル。配信物・ビルドに含まれない）、npm パッケージと Playwright ブラウザ（npm 依存として `npm audit` / Dependabot alerts の対象）。
@@ -2655,6 +2667,7 @@ Actions のメジャー遅れを alert にしないのは、Dependabot が更新
 
 - **パッチ更新前に node-build 定義の存在を必ず確認する**（Bug #55の再発防止）: Cloudflare Pages は `.nvmrc` の値を asdf 経由の node-build でビルドするため、Node.js 公式リリース直後（概ね `nodePatchGraceDays` の猶予期間内）は node-build に定義が無いことがある。`.nvmrc` を書き換える**前**に https://github.com/nodenv/node-build/tree/master/share/node-build に該当パッチ版のファイル（例: `22.23.2`）が存在するかを確認する（`curl -s -o /dev/null -w '%{http_code}' https://raw.githubusercontent.com/nodenv/node-build/master/share/node-build/<version>` が `200` であること）。無い場合は staging へ push せず、定義が追加されるまで待つか、定義済みの1つ前のパッチに留める
 - **パッチ更新**（2026-09-24: `.nvmrc` 22.23.3 → 22.23.2、`engines` `>=22.23.2`。Bug #55: 22.23.3はnode-build未対応でstagingのPagesビルドが失敗したため、node-build定義済みの22.23.2に戻した）: `.nvmrc` を更新し、`npm ci`・`npm test`・`npm run build`・`npm run test:e2e` を実行して staging へ。Cloudflare Pages は `.nvmrc` を読むため、デプロイログの Node バージョン表示で反映を確認する。CI は Node 22 の最新パッチを使う `node-version: '22'` のため整合する
+- **パッチ更新**（2026-12-03: `.nvmrc` 22.23.2 → 22.23.5、`engines` `>=22.23.5`。Bug #57: astro 7.4 系が `>=22.23.4` を要求）: 更新前に `https://raw.githubusercontent.com/nodenv/node-build/master/share/node-build/22.23.5` の存在（GitHub API で確認）と、公開日 2026-11-11 から `nodePatchGraceDays`（14日）経過を確認した。**依存更新の後は `.nvmrc` の Node で `npm run build` を実行する**（ローカルの既定 Node が新しいと、依存の engines 不足が見えない）。`tests/node-engines.test.mjs` が lockfile の全依存の engines.node を `.nvmrc` の版で満たすことを検査する
 - **メジャー更新**（EOL の 90 日前 warning を起点に計画）: `.nvmrc`、`package.json` の `engines`、`ci.yml` の `node-version` を同時に揃え、Cloudflare Pages の環境変数 `NODE_VERSION`（設定している場合）とビルドイメージの対応バージョンも確認する。宣言箇所の不一致は週次ジョブが `NODE_MAJOR_MISMATCH` として warning にする
 - **ビルドイメージ**: Cloudflare が旧イメージの廃止を告知した場合、または四半期の手動確認時に、ダッシュボードで Build system version を確認・更新し、`scripts/dependency-freshness.config.json` の `current`・`lastReviewed`・`reviewed`・`unverified` を更新する。確認できなかった項目は `unverified` に残し、warning として表示し続ける
 - **手動確認記録（Issue #154 完了）**: 2026-09-23 にダッシュボードで Build command `npm run build`・Build output `dist`・Production branch `main` を確認（`lastReviewed: 2026-09-23`）。2026-09-24 に Cloudflare Pages のビルドログ（PR #157 のstagingビルド失敗ログ）で `Build environment variables: (none found)` を確認し、`NODE_VERSION` は未設定（`.nvmrc` を使用）と判明。同じく2026-09-24にダッシュボードのスクリーンショットで残りの未確認項目（Build system version）を含む全項目を確認した: Build system version **Version 3**、Build command `npm run build`、Build output `dist`、Root directory 未設定（空）、Build comments Enabled、Build cache Disabled、Production branch `main`、Automatic deployments Enabled、Build watch paths `*`。`scripts/dependency-freshness.config.json` の `reviewed` に全項目を記録し `unverified` を空配列にした（`lastReviewed: 2026-09-24`）。`node scripts/check-dependency-freshness.mjs` を実行し、この項目が `MANUAL_PARTIAL` を出さず `MANUAL_REVIEWED`（`status: manual`）になることを確認した。次回の手動確認は `manualReviewIntervalDays`（既定92日、四半期）以内に実施する
@@ -2675,7 +2688,7 @@ Actions のメジャー遅れを alert にしないのは、Dependabot が更新
 
 ---
 
-**最終更新**: 2026年9月24日（v1.79）
+**最終更新**: 2026年12月3日（v1.81）
 
 
 ## 2026-10-25 npm依存のセキュリティ更新（Issue #170）
