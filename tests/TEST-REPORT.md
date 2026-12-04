@@ -73,6 +73,7 @@
 | 1.63 | 2026-09-24 | Issue #153の続き（Bug #55）: Node.js 22.23.3はCloudflare Pagesのnode-build未対応でstagingビルドが失敗したため22.23.2へ戻し、SEC-40のdependency-freshness判定に猶予期間`nodePatchGraceDays`（既定14日）を追加。`dependency-freshness.test.mjs`に固定日付フィクスチャの回帰テスト3件（猶予内/猶予超過/公開日未取得）を追加し2.9章を27件→30件に更新。既存762件に3件を加えた現行Vitest 765件（全ブランチ共通）。QA: `docs/qa-2026-09-24-issue153-pages-nodebuild.md`。
 | 1.64 | 2026-09-24 | Issue #154完了。Cloudflare Pages ビルド環境の残っていた未確認項目（Build system version 等）をユーザーがダッシュボードのスクリーンショットで確認し、`scripts/dependency-freshness.config.json` の手動確認項目を全て`reviewed`に更新（`unverified`空）。`node scripts/check-dependency-freshness.mjs`実行で対象項目が`MANUAL_PARTIAL`を出さず`MANUAL_REVIEWED`になることを確認。2.9章 No.14の説明を実設定の確認状況に合わせて更新（テストコード・テストケース数の変更なし、フィクスチャは合成`unverified`のまま）。`CF_PAGES_BRANCH=staging`・`CF_PAGES_BRANCH=main`両方でVitest 765件全PASSを再確認。テスト件数変更なし。QA: `docs/qa-2026-09-24-issue154-pages-build-env.md`。
 | 1.65 | 2026-09-24 | Issue #162: GitHubリポジトリruleset `protect-main-staging`（main/staging の削除・force push禁止）を追加。リポジトリ設定そのものでありコードのテストは不可のため、`tests/`への新規テストは追加していない。再発防止はDOCUMENTATION.md 4.6.7章のruleset自己テスト手順（削除push拒否・force push拒否・fast-forwardコミット成功・PRマージ後のhead残存の4項目）で代替する。Vitest件数変更なし（765件）。 |
+| 1.66 | 2026-12-03 | Bug #57 再発防止: `node-engines.test.mjs`（2.12章、31件）を追加。lockfile の全依存の engines.node を `.nvmrc` が満たすことを検査（既知の悪い例 22.23.2 で astro 等3件を FAIL にすることを確認）。Node.js 22.23.5、Astro 7.4.14。Vitest 765→**796**件。ローカル E2E（Playwright 1.58.2、ローカル dist）457 PASS・8 skip / 465（2026-12-04）。 |
 
 ## テスト基盤の変更履歴
 
@@ -195,7 +196,7 @@
 | :--- | :--- |
 | テストフレームワーク | Vitest v4.0.18 |
 | テストランナー | `vitest run`（CI）/ `vitest`（ウォッチ） |
-| Node.js | v22.23.2以上 |
+| Node.js | v22.23.5以上 |
 | OS | macOS / Linux（Cloudflare Pages ビルド環境） |
 
 ### 1.3.2 テストファイル構成
@@ -500,7 +501,7 @@ admin-html.test.mjs              -     ●     -     -     -     -     -     -  
 
 | No. | 基準 |
 | :--- | :--- |
-| 1 | 全テストケース（Vitest 765件〔全ブランチ共通。Issue #127 で SEC-35 のブランチ別登録を廃止〕 + E2E 465件 = 1230件）がPASSまたは仕様上の条件スキップであること |
+| 1 | 全テストケース（Vitest 796件〔全ブランチ共通。Issue #127 で SEC-35 のブランチ別登録を廃止〕 + E2E 465件 = 1261件）がPASSまたは仕様上の条件スキップであること |
 | 2 | `npm run build` が正常に完了すること |
 | 3 | 要件トレーサビリティマトリクス（docs/DOCUMENTATION.md 1.5章）において全要件が「充足」であること |
 | 4 | 本番（main）マージ前にローカル `npm run test:e2e` 全件と `verify-comprehensive.mjs` が完了していること（**CI に Playwright は載せない**。Bug #50） |
@@ -1498,6 +1499,19 @@ No.31〜37 は「main と staging で環境固有ファイルに差分を置か�
 
 ---
 
+## 2.12 Node.js 宣言と依存 engines.node の整合 (`node-engines.test.mjs`) — 31件
+
+Bug #57 の再発防止。Cloudflare Pages は `.nvmrc` の Node でビルドし、astro は CLI で engines を照合して終了するため、ローカルの既定 Node では見えない不一致をここで検出する。ネットワーク不要。
+
+| No. | 検証内容 | 期待結果 |
+| :--- | :--- | :--- |
+| 1〜18 | `satisfiesRange` の範囲判定（`>=`・`^`・`||`・x-range・`*`・空白入り比較子・部分指定の `>`/`<=`）。既知の悪い例 22.23.2 対 `>=22.23.4` を含む | 期待どおりの真偽 |
+| 19〜20 | 未対応の形式（ハイフン範囲・プレリリース）は黙って通さない | 例外 |
+| 21〜28 | `installsOnLinux`: npm の `os` 指定（否定 `!xxx` を含む）で Linux に入るか | 期待どおりの真偽 |
+| 29 | `.nvmrc` が完全なパッチ版（x.y.z） | 一致 |
+| 30 | `package.json` と lock ルートの engines.node が `>=<.nvmrc>` | 一致 |
+| 31 | lockfile の全依存（Linux に入らないものを除く）の engines.node を `.nvmrc` の版が満たす | 違反0件 |
+
 # 第3部 要件トレーサビリティ
 
 
@@ -2056,7 +2070,7 @@ Issue #117 項目2/12 により `build.test.mjs` 111→113、`fuzz-validation.te
 
 ---
 
-**最終更新**: 2026年9月24日（v1.65）
+**最終更新**: 2026年12月3日（v1.66）
 
 
 ### 2026-09-20 セキュリティIssue #109〜#113対応完了
