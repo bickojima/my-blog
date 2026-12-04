@@ -73,7 +73,7 @@
 | 1.63 | 2026-09-24 | Issue #153の続き（Bug #55）: Node.js 22.23.3はCloudflare Pagesのnode-build未対応でstagingビルドが失敗したため22.23.2へ戻し、SEC-40のdependency-freshness判定に猶予期間`nodePatchGraceDays`（既定14日）を追加。`dependency-freshness.test.mjs`に固定日付フィクスチャの回帰テスト3件（猶予内/猶予超過/公開日未取得）を追加し2.9章を27件→30件に更新。既存762件に3件を加えた現行Vitest 765件（全ブランチ共通）。QA: `docs/qa-2026-09-24-issue153-pages-nodebuild.md`。
 | 1.64 | 2026-09-24 | Issue #154完了。Cloudflare Pages ビルド環境の残っていた未確認項目（Build system version 等）をユーザーがダッシュボードのスクリーンショットで確認し、`scripts/dependency-freshness.config.json` の手動確認項目を全て`reviewed`に更新（`unverified`空）。`node scripts/check-dependency-freshness.mjs`実行で対象項目が`MANUAL_PARTIAL`を出さず`MANUAL_REVIEWED`になることを確認。2.9章 No.14の説明を実設定の確認状況に合わせて更新（テストコード・テストケース数の変更なし、フィクスチャは合成`unverified`のまま）。`CF_PAGES_BRANCH=staging`・`CF_PAGES_BRANCH=main`両方でVitest 765件全PASSを再確認。テスト件数変更なし。QA: `docs/qa-2026-09-24-issue154-pages-build-env.md`。
 | 1.65 | 2026-09-24 | Issue #162: GitHubリポジトリruleset `protect-main-staging`（main/staging の削除・force push禁止）を追加。リポジトリ設定そのものでありコードのテストは不可のため、`tests/`への新規テストは追加していない。再発防止はDOCUMENTATION.md 4.6.7章のruleset自己テスト手順（削除push拒否・force push拒否・fast-forwardコミット成功・PRマージ後のhead残存の4項目）で代替する。Vitest件数変更なし（765件）。 |
-| 1.66 | 2026-12-03 | Bug #57 再発防止: `node-engines.test.mjs`（2.12章、31件）を追加。lockfile の全依存の engines.node を `.nvmrc` が満たすことを検査（既知の悪い例 22.23.2 で astro 等3件を FAIL にすることを確認）。Node.js 22.23.5、Astro 7.4.14。Vitest 765→**796**件 |
+| 1.66 | 2026-12-03 | Bug #57 再発防止: `node-engines.test.mjs`（2.12章、31件）を追加。lockfile の全依存の engines.node を `.nvmrc` が満たすことを検査（既知の悪い例 22.23.2 で astro 等3件を FAIL にすることを確認）。Node.js 22.23.5、Astro 7.4.14。Vitest 765→**796**件。ローカル E2E（Playwright 1.58.2、ローカル dist）457 PASS・8 skip / 465（2026-12-04）。 |
 
 ## テスト基盤の変更履歴
 
