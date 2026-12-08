@@ -196,7 +196,7 @@
 | :--- | :--- |
 | テストフレームワーク | Vitest v4.0.18 |
 | テストランナー | `vitest run`（CI）/ `vitest`（ウォッチ） |
-| Node.js | v22.23.5以上 |
+| Node.js | v26.14.0以上 |
 | OS | macOS / Linux（Cloudflare Pages ビルド環境） |
 
 ### 1.3.2 テストファイル構成
@@ -1553,7 +1553,7 @@ Playwright によるブラウザ自動操作テストを導入し、ユーザー
 | 項目 | 内容 |
 | :--- | :--- |
 | 実行環境 | **ローカル開発環境のみ**（VSCode ターミナル等） |
-| ツール | Playwright (`@playwright/test` v1.58) |
+| ツール | Playwright (`@playwright/test` v1.65.0) |
 | ブラウザ | Chromium（PC / iPad / iPhone のビューポートで実行） |
 | サーバー | `npx serve dist -l 4173`（Playwright が自動起動） |
 | 前提条件 | `npm run build` でビルド済みの `dist/` が存在すること |
