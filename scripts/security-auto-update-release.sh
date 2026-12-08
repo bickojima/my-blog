@@ -13,6 +13,12 @@ echo "${LOCK_SHA256}  ${lock}" | sha256sum -c -
 
 git fetch --quiet origin "+refs/heads/${TARGET}:refs/remotes/origin/${TARGET}"
 head="$(git rev-parse "refs/remotes/origin/${TARGET}")"
+# ジョブの再実行: 前回の試行が push 済みなら、検証した版の直後の lockfile だけのコミットかを確かめて続ける
+if [ "${head}" != "${PLANNED_SHA}" ] && [ "$(git rev-parse "${head}^@")" = "${PLANNED_SHA}" ] \
+  && [ "$(git diff --name-only "${PLANNED_SHA}" "${head}")" = 'package-lock.json' ] \
+  && [ "$(git show "${head}:package-lock.json" | sha256sum | cut -d' ' -f1)" = "${LOCK_SHA256}" ]; then
+  PLANNED_SHA="${head}"
+fi
 if [ "${head}" != "${PLANNED_SHA}" ]; then
   echo "::error::${TARGET} が検証後に進んだため反映しない（${PLANNED_SHA} → ${head}）"
   exit 1
@@ -35,8 +41,9 @@ echo "反映: ${TARGET} ${sha}"
 
 conclusion=''
 for _ in $(seq 1 "${DEPLOY_TRIES:-60}"); do
-  conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/check-runs?check_name=Cloudflare%20Pages&filter=latest" \
-    --jq '[.check_runs[] | select(.app.slug == "cloudflare-workers-and-pages")][0].conclusion // ""' || true)"
+  # gh api は失敗時に応答本文を標準出力へ出す。終了コードが0のときだけ値として使う
+  if out="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/check-runs?check_name=Cloudflare%20Pages&filter=latest" \
+    --jq '[.check_runs[] | select(.app.slug == "cloudflare-workers-and-pages")][0].conclusion // ""')"; then conclusion="${out}"; fi
   [ -z "${conclusion}" ] || break
   sleep "${DEPLOY_INTERVAL:-20}"
 done

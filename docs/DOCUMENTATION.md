@@ -2701,8 +2701,10 @@ Actions のメジャー遅れを alert にしないのは、Dependabot が更新
 | release-staging → release-main | `package-lock.json` だけをコミットして push。Cloudflare Pages の成功と `/`・`/admin/`・`/rss.xml` の 200 を確かめてから次へ進む |
 | notify | 自動で直せない・処理に失敗したとき、Issue `[security-auto-update] …` を1件だけ起票・更新し、ジョブを失敗させる（GitHub の失敗メール） |
 
-- **自動で入れる条件**: 直接依存と脆弱性のあるパッケージはパッチ・マイナーだけ（0.x のマイナーはメジャー扱い）。連動して動く推移的依存は版の上げ幅を問わない。すべて npm 公式レジストリ・sha512 あり・公開から6時間以上・install スクリプトの追加なし。
-- **自動で入れない**: メジャー、修正版なし、main と staging の `package.json` の不一致、検証の失敗、検証中にブランチが進んだとき（翌日やり直す）。Decap CMS・Node.js・GitHub Actions は対象外（4.11.4〜4.11.6章）。
+- **自動で入れる条件**: 直接依存と脆弱性のあるパッケージはパッチ・マイナーだけ（0.x のマイナーはメジャー扱い）。連動して動く推移的依存は版の上げ幅を問わない（下がるもの、正式版からプレリリースへ移るものは止める）。すべて npm 公式レジストリ・sha512 あり・公開から6時間以上・install スクリプトの追加なし。
+- **自動で入れない**: メジャー、修正版なし、main と staging の `package.json` の不一致、人が staging に置いた未リリースの lockfile がある、検証の失敗、検証中にブランチが進んだとき（CMS で記事を保存した場合も。通知され、翌日やり直す）。Decap CMS・Node.js・GitHub Actions は対象外（4.11.4〜4.11.6章）。
+- **本番の監視**: 毎日、main の最新コミットの Cloudflare Pages が成功しているかも確かめ、失敗なら通知する。
+- **人が依存を更新するとき**: 自動更新は staging と main に別々のコミットを作るので、先に main を staging へ取り込む（取り込まないと次のリリースで `package-lock.json` が競合する）。
 - **切り戻しはしない**。戻すときは該当コミットを revert する。
 - **手動実行**: Actions の「Run workflow」（main）。既定は検証までで、`release` を付けたときだけ反映する。
 - **止め方**: `gh workflow disable security-auto-update.yml`。公開リポジトリの定期実行は60日間コミットが無いと GitHub が自動で止める。

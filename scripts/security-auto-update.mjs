@@ -4,7 +4,7 @@
  * main / staging の package.json・package-lock.json を読み、`npm audit fix` の結果を検査して
  * 「自動で反映してよい lockfile」を1つ作る。パッケージのコードは実行しない（--package-lock-only --ignore-scripts）。
  *
- * 使い方: node scripts/security-auto-update.mjs --main DIR --staging DIR --out DIR
+ * 使い方: node scripts/security-auto-update.mjs --main DIR --staging DIR --out DIR [--staging-lock-author EMAIL]
  * 出力: OUT/plan.json、OUT/package-lock.json（status=update のときだけ）
  * status:
  *   ok              main に脆弱性なし
@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const PUBLISH_WAIT_HOURS = 6;
+const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
 const REGISTRY = 'https://registry.npmjs.org/';
 
 function parseVersion(version) {
@@ -38,7 +39,20 @@ export function updateLevel(from, to) {
   return a[1] !== b[1] ? 'minor' : 'patch';
 }
 
-const nameOf = (path, entry) => entry.name || path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
+const pathName = (path) => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
+const nameOf = (path, entry) => entry.name || pathName(path);
+
+/** 配置だけで変わる目印を除いた中身。同じ版ならこれが一致するはず。 */
+function contentOf({ dev, optional, devOptional, peer, extraneous, ...rest }) {
+  return JSON.stringify(Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** 推移的依存: 版が下がらず、正式版からプレリリースへ移らないこと。 */
+function notLower(from, to) {
+  const core = (v) => String(v).split('-')[0];
+  if (String(to).includes('-') && !String(from).includes('-')) return false;
+  return !['downgrade', 'unknown'].includes(updateLevel(core(from), core(to)));
+}
 
 /**
  * lockfile の差分を検査する。blockers があれば自動反映しない。changes は公開時刻を確かめる版の一覧。
@@ -64,16 +78,18 @@ export function inspectLockDiff(before, after, vulnerable = []) {
   for (const [path, entry] of Object.entries(after.packages || {})) {
     if (!path) continue;
     const name = nameOf(path, entry);
+    if (!/^(node_modules\/(@[\w.-]+\/)?[\w.-]+)(\/node_modules\/(@[\w.-]+\/)?[\w.-]+)*$/.test(path) || path.includes('..')) blockers.push(`${path}: 想定外の場所`);
+    if (name !== pathName(path) && before.packages[path]?.name !== entry.name) blockers.push(`${path}: 別名（${name}）が新しく付く`);
     const versions = known.get(name);
     const same = versions?.get(entry.version);
     if (same) {
-      if (same.resolved !== entry.resolved || same.integrity !== entry.integrity || Boolean(same.link) !== Boolean(entry.link)) {
-        blockers.push(`${name}@${entry.version}: 同じ版なのに取得元かハッシュが変わる`);
+      if (contentOf(same) !== contentOf(entry)) {
+        blockers.push(`${name}@${entry.version}: 同じ版なのに中身（取得元・ハッシュ・依存など）が変わる`);
       }
       continue;
     }
     const label = `${name}@${entry.version}`;
-    if (entry.link || !String(entry.resolved || '').startsWith(REGISTRY) || !/^sha512-/.test(entry.integrity || '')) {
+    if (entry.link || !String(entry.resolved || '').startsWith(`${REGISTRY}${name}/-/`) || !/^sha512-/.test(entry.integrity || '')) {
       blockers.push(`${label}: npm 公式レジストリ以外、または sha512 の integrity が無い`);
     }
     if (entry.hasInstallScript && ![...(versions?.values() || [])].some((old) => old.hasInstallScript)) {
@@ -84,9 +100,8 @@ export function inspectLockDiff(before, after, vulnerable = []) {
       // 同じ場所の旧版、無ければ既存のどれか（巻き上げの移動）からパッチ・マイナーで届くこと
       const old = before.packages[path];
       const candidates = old && nameOf(path, old) === name ? [old.version] : [...versions.keys()];
-      const allowed = strict.has(name) ? ['patch', 'minor'] : ['patch', 'minor', 'major', 'unknown'];
-      from = candidates.find((v) => allowed.includes(updateLevel(v, entry.version))) ?? null;
-      if (from === null) blockers.push(`${name} ${candidates.join(',')} → ${entry.version}: ${strict.has(name) ? 'パッチ・マイナーの範囲を超える' : '版が下がる'}`);
+      from = candidates.find((v) => (strict.has(name) ? ['patch', 'minor'].includes(updateLevel(v, entry.version)) : notLower(v, entry.version))) ?? null;
+      if (from === null) blockers.push(`${name} ${candidates.join(',')} → ${entry.version}: ${strict.has(name) ? 'パッチ・マイナーの範囲を超える' : '版が下がるか、正式版でなくなる'}`);
     } else if (!parseVersion(entry.version)) {
       blockers.push(`${label}: 正式版ではない`);
     }
@@ -120,9 +135,10 @@ export async function findTooNew(changes, publishedAt, now, waitHours = PUBLISH_
 
 /**
  * 計画の本体。audit(files) は脆弱性一覧、fix(files) は修正後の lockfile 文字列を返す。files = { pkg, lock }（文字列）。
- * 基準は main。前回 staging だけ反映できて main が残った場合は、staging の lockfile を候補にしてやり直す。
+ * 基準は main。前回この自動更新が staging だけ反映できた場合（stagingLockIsBot）は、staging の lockfile を候補にしてやり直す。
+ * 人が staging に置いた未リリースの lockfile は本番へ出さない。
  */
-export async function buildPlan({ main, staging, audit, fix, publishedAt, now = new Date() }) {
+export async function buildPlan({ main, staging, stagingLockIsBot = false, audit, fix, publishedAt, now = new Date() }) {
   const label = ({ name, severity }) => `${name}（${severity}）`;
   const found = await audit(main);
   const vulnerabilities = found.map(label);
@@ -130,8 +146,9 @@ export async function buildPlan({ main, staging, audit, fix, publishedAt, now = 
   const stop = (reasons, changes = []) => ({ status: 'action-required', vulnerabilities, reasons, changes });
   if (main.pkg !== staging.pkg) return stop(['main と staging の package.json が違う（未リリースの依存変更がある）']);
 
+  if (main.lock !== staging.lock && !stagingLockIsBot) return stop(['staging に未リリースの package-lock.json の変更がある']);
   const lock = main.lock === staging.lock ? await fix(main) : staging.lock;
-  if (lock === main.lock) return stop([`package.json の範囲内に、公開から${PUBLISH_WAIT_HOURS}時間以上たった修正版が無い`]);
+  if (lock === main.lock) return stop([`package.json の範囲内に、公開から${PUBLISH_WAIT_HOURS}時間以上たった修正版が無い（または npm audit fix が失敗した）`]);
   const { blockers, changes } = inspectLockDiff(JSON.parse(main.lock), JSON.parse(lock), found.map(({ name }) => name));
   if (blockers.length > 0) return stop(blockers, changes);
   const remaining = (await audit({ pkg: main.pkg, lock })).map(label);
@@ -196,6 +213,7 @@ async function cli(argv) {
   const { lock, ...plan } = await buildPlan({
     main: read(opt('main')),
     staging: read(opt('staging')),
+    stagingLockIsBot: argv.includes('--staging-lock-author') && opt('staging-lock-author') === BOT_EMAIL,
     audit: async (files) => withProject(files, (dir) => parseAudit(npm(['audit', '--json', '--package-lock-only'], dir))),
     fix: async (files) => withProject(files, (dir) => {
       // 公開から待機時間を過ぎた版だけで解決する（無関係な依存の新版で毎日 waiting になるのを防ぐ）。結果は findTooNew でも確かめる

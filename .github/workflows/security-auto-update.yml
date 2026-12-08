@@ -21,6 +21,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 前日までの反映が本番で失敗したままになっていないかを毎日確かめる（lockfile は直っているので plan は ok になる）。
+  production-health:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Check latest production deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          date="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .commit.committer.date)"
+          sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/check-runs?check_name=Cloudflare%20Pages&filter=latest" \
+            --jq '[.check_runs[] | select(.app.slug == "cloudflare-workers-and-pages")][0].conclusion // ""')"
+          age=$(( $(date +%s) - $(date -d "${date}" +%s) ))
+          echo "main ${sha} Cloudflare Pages: ${conclusion:-未完了}（${age}秒前）"
+          case "${conclusion}" in
+            success|neutral|skipped) ;;
+            '') [ "${age}" -lt 3600 ] || { echo '::error::main の Cloudflare Pages デプロイが1時間たっても終わっていない'; exit 1; } ;;
+            *) echo "::error::main の Cloudflare Pages デプロイが ${conclusion}"; exit 1 ;;
+          esac
+
   plan:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -33,6 +58,7 @@ jobs:
       main_sha: ${{ steps.plan.outputs.main_sha }}
       staging_sha: ${{ steps.plan.outputs.staging_sha }}
       lock_sha256: ${{ steps.plan.outputs.lock_sha256 }}
+      md_sha256: ${{ steps.plan.outputs.md_sha256 }}
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,6 +71,7 @@ jobs:
         with:
           ref: staging
           path: staging
+          fetch-depth: 0
           persist-credentials: false
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -54,12 +81,14 @@ jobs:
       - name: Plan
         id: plan
         run: |
-          node main/scripts/security-auto-update.mjs --main main --staging staging --out out
+          node main/scripts/security-auto-update.mjs --main main --staging staging --out out \
+            --staging-lock-author "$(git -C staging log -1 --format=%ae -- package-lock.json)"
           {
             echo "status=$(node -p "require('./out/plan.json').status")"
             echo "remaining=$(node -p "(require('./out/plan.json').remaining || []).length")"
             echo "main_sha=$(git -C main rev-parse HEAD)"
             echo "staging_sha=$(git -C staging rev-parse HEAD)"
+            echo "md_sha256=$(sha256sum out/plan.md | cut -d' ' -f1)"
             if [ -f out/package-lock.json ]; then echo "lock_sha256=$(sha256sum out/package-lock.json | cut -d' ' -f1)"; fi
           } >> "$GITHUB_OUTPUT"
           cat out/plan.md >> "$GITHUB_STEP_SUMMARY"
@@ -176,7 +205,7 @@ jobs:
         run: bash scripts/security-auto-update-release.sh
 
   notify:
-    needs: [plan, verify, release-staging, release-main]
+    needs: [production-health, plan, verify, release-staging, release-main]
     if: >-
       always() && github.ref == 'refs/heads/main' && (
         needs.plan.outputs.status == 'action-required' || (needs.plan.outputs.remaining || '0') != '0' ||
@@ -197,10 +226,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: plan=${{ needs.plan.result }} verify=${{ needs.verify.result }} release-staging=${{ needs.release-staging.result }} release-main=${{ needs.release-main.result }}
+          MD_SHA256: ${{ needs.plan.outputs.md_sha256 }}
+          RESULTS: production-health=${{ needs.production-health.result }} plan=${{ needs.plan.result }} verify=${{ needs.verify.result }} release-staging=${{ needs.release-staging.result }} release-main=${{ needs.release-main.result }}
         run: |
           title='[security-auto-update] npm の脆弱性に要対応があります'
-          if [ -f plan/plan.md ]; then cat plan/plan.md > body.md; else echo '計画を作れませんでした（脆弱性の有無は判定できていません）。' > body.md; fi
+          if [ -f plan/plan.md ] && echo "${MD_SHA256}  plan/plan.md" | sha256sum -c -; then cat plan/plan.md > body.md; else echo '計画を作れませんでした（脆弱性の有無は判定できていません）。' > body.md; fi
           { echo; echo "ジョブ: ${RESULTS}"; echo "実行: ${RUN_URL}"; } >> body.md
           number="$(gh issue list --state open --limit 200 --json number,title --jq "map(select(.title == \"${title}\")) | .[0].number // empty")"
           if [ -n "${number}" ]; then

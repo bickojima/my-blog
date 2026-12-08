@@ -8,7 +8,7 @@ import yaml from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildPlan, findTooNew, inspectLockDiff, parseAudit, renderMarkdown, updateLevel } from '../scripts/security-auto-update.mjs';
 
-const pkg = (version, extra = {}) => ({ version, resolved: `https://registry.npmjs.org/x/-/x-${version}.tgz`, integrity: `sha512-${version}`, ...extra });
+const pkg = (version, extra = {}, name = 'a') => ({ version, resolved: `https://registry.npmjs.org/${name}/-/x-${version}.tgz`, integrity: `sha512-${version}`, ...extra });
 const lock = (packages, root = { name: 'blog' }) => ({ lockfileVersion: 3, packages: { '': root, ...packages } });
 const blockersOf = (a, b) => inspectLockDiff(lock(a), lock(b), ['a']).blockers;
 const A_HIGH = { name: 'a', severity: 'high' };
@@ -25,7 +25,7 @@ describe('updateLevel', () => {
 describe('inspectLockDiff', () => {
   const A = { 'node_modules/a': pkg('1.0.0') };
   it('パッチ・マイナーと新しい推移的依存、削除を許す', () => {
-    const r = inspectLockDiff(lock({ ...A, 'node_modules/gone': pkg('1.0.0') }), lock({ 'node_modules/a': pkg('1.1.0'), 'node_modules/@s/new': pkg('3.0.0') }));
+    const r = inspectLockDiff(lock({ ...A, 'node_modules/gone': pkg('1.0.0') }), lock({ 'node_modules/a': pkg('1.1.0'), 'node_modules/@s/new': pkg('3.0.0', {}, '@s/new') }));
     expect(r.blockers).toEqual([]);
     expect(r.changes).toEqual([{ name: 'a', from: '1.0.0', to: '1.1.0' }, { name: '@s/new', from: null, to: '3.0.0' }]);
   });
@@ -44,7 +44,12 @@ describe('inspectLockDiff', () => {
     ['新しい install スクリプト', { 'node_modules/a': pkg('1.0.1', { hasInstallScript: true }) }],
     ['同じ版のハッシュ差し替え', { 'node_modules/a': pkg('1.0.0', { integrity: 'sha512-evil' }) }],
     ['同じ版の取得元差し替え', { 'node_modules/a': pkg('1.0.0', { resolved: 'https://evil.example/a.tgz' }) }],
-    ['新規依存のプレリリース', { ...A, 'node_modules/n': pkg('1.0.0-beta') }],
+    ['新規依存のプレリリース', { ...A, 'node_modules/n': pkg('1.0.0-beta', {}, 'n') }],
+    ['別パッケージの tarball', { 'node_modules/a': pkg('1.0.1', {}, 'b') }],
+    ['想定外の場所', { ...A, '../x/node_modules/a': pkg('1.0.0') }],
+    ['別名の追加', { 'node_modules/a': pkg('1.0.1', { name: 'b' }, 'b') }],
+    ['同じ版の install スクリプト追加', { 'node_modules/a': pkg('1.0.0', { hasInstallScript: true }) }],
+    ['同じ版の依存の変更', { 'node_modules/a': pkg('1.0.0', { dependencies: { evil: '*' } }) }],
   ])('%s は止める', (_label, after) => expect(blockersOf(A, after).length).toBeGreaterThan(0));
   it('メジャーは直接依存と脆弱性のあるパッケージだけ止め、連動する推移的依存は通す。版が下がるのは常に止める', () => {
     const to = (v) => lock({ 'node_modules/a': pkg(v) }, { dependencies: { d: '^1' } });
@@ -52,6 +57,9 @@ describe('inspectLockDiff', () => {
     expect(inspectLockDiff(to('1.0.0-beta.1'), to('1.0.0-beta.2')).blockers).toEqual([]);
     expect(inspectLockDiff(to('1.0.0'), to('2.0.0'), ['a']).blockers).toHaveLength(1);
     expect(inspectLockDiff(to('2.0.0'), to('1.0.0')).blockers).toHaveLength(1);
+    expect(inspectLockDiff(to('2.0.0'), to('1.0.0-beta.1')).blockers).toHaveLength(1);
+    expect(inspectLockDiff(to('2.0.0'), to('2.1.0-beta.1')).blockers).toHaveLength(1);
+    expect(inspectLockDiff(to('1.0.0'), lock({ 'node_modules/a': pkg('1.0.0', { dev: true }) }, { dependencies: { d: '^1' } })).blockers).toEqual([]);
     for (const key of ['dependencies', 'devDependencies']) {
       const direct = (v) => lock({ 'node_modules/a': pkg(v) }, { [key]: { a: '*' } });
       expect(inspectLockDiff(direct('1.0.0'), direct('2.0.0')).blockers).toHaveLength(1);
@@ -94,17 +102,18 @@ describe('buildPlan', () => {
     expect((await run({ audit: async () => [], fix: () => { throw new Error('呼ばれた'); } })).status).toBe('ok');
   });
   it('staging だけ反映済みなら staging の lockfile でやり直す', async () => {
-    const plan = await run({ staging: { pkg: '{}', lock: after }, fix: () => { throw new Error('呼ばれた'); } });
+    const plan = await run({ stagingLockIsBot: true, staging: { pkg: '{}', lock: after }, fix: () => { throw new Error('呼ばれた'); } });
     expect(plan).toMatchObject({ status: 'update', lock: after });
   });
   it('staging の lockfile も差分検査を通す', async () => {
     const bad = JSON.stringify(lock({ 'node_modules/a': pkg('2.0.0') }));
-    const plan = await run({ staging: { pkg: '{}', lock: bad } });
+    const plan = await run({ stagingLockIsBot: true, staging: { pkg: '{}', lock: bad } });
     expect(plan.status).toBe('action-required');
     expect(plan.lock).toBeUndefined();
   });
   it.each([
     ['package.json が違う', { staging: { pkg: '{"x":1}', lock: before } }],
+    ['人が staging に置いた lockfile', { staging: { pkg: '{}', lock: after } }],
     ['修正版なし', { fix: async () => before }],
     ['脆弱性が減らない', { audit: async () => [A_HIGH] }],
     ['メジャー', { fix: async () => JSON.stringify(lock({ 'node_modules/a': pkg('2.0.0') })) }],
@@ -195,6 +204,19 @@ describe('反映スクリプト（ローカルの bare リポジトリ・偽の 
     expect(release({ LOCK_SHA256: createHash('sha256').update('old\n').digest('hex') }).status).toBe(0);
     expect(remoteHead()).toBe(planned);
   });
+  it('gh の一時的な失敗は、標準出力の応答本文を結論と読まずに待つ（agent-rules#46 と同じ型）', () => {
+    tool('gh', `if [ -f "${join(dir, 'called')}" ]; then printf success; else touch "${join(dir, 'called')}"; printf '{"message":"Server Error"}'; exit 1; fi`);
+    const r = release();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+  });
+  it('push 後に失敗したジョブの再実行は、同じコミットを確かめ直すだけにする', () => {
+    expect(release({ FAKE_CONCLUSION: 'failure' }).status).not.toBe(0);
+    const head = remoteHead();
+    expect(head).not.toBe(planned);
+    const r = release();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(remoteHead()).toBe(head);
+  });
   it.each([['デプロイ失敗', { FAKE_CONCLUSION: 'failure' }], ['デプロイ時間切れ', { FAKE_CONCLUSION: '' }], ['サイト異常', { FAKE_HTTP: '500' }]])('%s は失敗にする', (_l, env) => {
     expect(release(env).status).not.toBe(0);
   });
@@ -227,6 +249,10 @@ describe('ワークフローの権限境界', () => {
     expect(wf.jobs['release-staging'].needs).toContain('verify');
     expect(wf.jobs['release-staging'].if).not.toMatch(/always|failure|cancelled/);
     expect(wf.on.workflow_dispatch.inputs.release.default).toBe(false);
+  });
+  it('本番デプロイの失敗を翌日以降も通知する', () => {
+    expect(wf.jobs['production-health'].permissions).toEqual({ contents: 'read', checks: 'read' });
+    expect(wf.jobs.notify.needs).toEqual(expect.arrayContaining(Object.keys(wf.jobs).filter((j) => j !== 'notify')));
   });
   it('run に ${{ }} を直接埋め込まない', () => {
     for (const job of Object.values(wf.jobs)) for (const s of job.steps) expect(s.run || '').not.toContain('${{');
