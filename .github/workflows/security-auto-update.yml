@@ -82,9 +82,15 @@ jobs:
         with:
           node-version-file: main/.nvmrc
           package-manager-cache: false
+      # Node 22 同梱の npm 10 は lockfile によって audit fix 自体が落ちる（edgesOut）。計画だけ固定版の 11 を使う
+      - name: Pin npm
+        run: |
+          npm install --prefix "${RUNNER_TEMP}/npm" --ignore-scripts --no-audit --no-fund npm@11.21.3
+          echo "${RUNNER_TEMP}/npm/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Plan
         id: plan
         run: |
+          [ "$(npm -v)" = '11.21.3' ]
           node main/scripts/security-auto-update.mjs --main main --staging staging --out out \
             --staging-lock-author "$(git -C staging log -1 --format=%ae -- package-lock.json)"
           {
