@@ -89,6 +89,7 @@
 | 1.79 | 2026-09-24 | Issue #154完了。2026-09-24にCloudflareダッシュボードのスクリーンショットで、残っていた未確認項目（Build system version）を含むPagesビルド環境の全項目を確認: Build system version **Version 3**、Build command `npm run build`、Build output `dist`、Root directory 未設定（空）、Build comments Enabled、Build cache Disabled、Production branch `main`、Automatic deployments Enabled、Build watch paths `*`。`scripts/dependency-freshness.config.json`の手動確認項目を全て`reviewed`に記録し`unverified`を空配列にした（`lastReviewed: 2026-09-24`）。`node scripts/check-dependency-freshness.mjs`を実行し`MANUAL_PARTIAL`警告が解消（`MANUAL_REVIEWED`のみ）したことを確認。次回の手動確認は`manualReviewIntervalDays`（既定92日、四半期）以内に実施する運用を明記。2.5.1章のデプロイ設定表・4.11.1章棚卸し表・4.11.5章更新手順を更新。`CF_PAGES_BRANCH=staging`・`CF_PAGES_BRANCH=main`の両方でVitest全件PASSを確認（765件、件数変更なし）。QA: `docs/qa-2026-09-24-issue154-pages-build-env.md`。
 | 1.80 | 2026-09-24 | Issue #162: リリースPR #161（head=staging）のマージで`delete_branch_on_merge=true`によりstagingが自動削除された事故（復旧済み、#155コメントに記録）の恒久対策として、GitHubリポジトリruleset `protect-main-staging`（id `23934351`）を作成・有効化した。対象は`refs/heads/main`・`refs/heads/staging`、ルールは`deletion`（削除禁止）・`non_fast_forward`（force push禁止）、bypass対象なし。必須ステータスチェックは設定しない（Decap CMSの直接コミットを妨げないため、Issue #128と同じ判断）。使い捨てブランチによる自己テスト（削除push拒否・force push拒否・GitHub Contents APIによるfast-forwardコミット成功・`delete_branch_on_merge=true`下でのPR #164〔テスト用〕マージ後もhead残存）を実施し、`delete_branch_on_merge`を再度`true`に戻した。4.6.7章に緊急時の履歴修復手順（所有者承認→ruleset一時disabled→`--force-with-lease`→active復帰→自己テスト再実行）を追加。4.5章にBug #56を5 Whysとともに追記（再発防止テストはリポジトリ設定のためコード化不可、ruleset自己テストで代替）。テスト件数変更なし（765 Vitest）。 |
 | 1.81 | 2026-12-03 | 端末監視（agent-rules#14）が検知した npm の脆弱性3件（cross-spawn critical〔GHSA-ghv9-86vm-4v8m、devDependency serve 経由〕、astro〔GHSA-mh32-jxcr-mh9f / GHSA-r3h5-4585-7x3w〕、fast-xml-parser〔GHSA-474x-hrwr-fgx4 / GHSA-7cfw-w2rf-f3jc、@astrojs/rss 経由〕）を `npm audit fix --package-lock-only` で解消（astro 7.3.3→7.4.14、cross-spawn 7.0.6→7.1.2、fast-xml-parser 5.11.1→5.12.1。package.json の依存宣言は変更なし。astro 7.4 に伴う推移依存の変動は版変更92件・追加17件・削除32件〔esbuild 一式の削除、devalue 5→6・p-queue 9→10 などのメジャー更新、vite 8.3.5→8.4.1 を含む〕。削除された esbuild 等をリポ内コードは直接 import していない）。astro 7.4 系は engines.node `>=22.23.4` を要求し CLI が版を照合して終了するため、`.nvmrc`（22.23.2）のままでは Cloudflare Pages のビルドが失敗することを提示前レビューで検出（Bug #57、5 Whys は4.5章）。node-build 定義の存在と公開からの猶予14日超過（2026-11-11公開）を確認のうえ `.nvmrc`・`engines` を 22.23.5 へ更新。Node 22.23.2 で `Node.js v22.23.2 is not supported by Astro!` の失敗を再現し、22.23.5 で `npm run build` 成功、staging（旧依存・Node 22.23.2）とのビルド生成物 `dist/` の差分0件を確認。再発防止に `tests/node-engines.test.mjs`（31件）を追加。Vitest 765→796件 |
+| 1.82 | 2026-12-08 | Issue #178: Decap CMS を 3.16.3 → 3.19.0 へ更新（SRI 再計算）。3.19.0 は OAuth コールバック検証（GHSA-h6vp-4qr8-gvh5）とエントリカード画像の CSS 混入（GHSA-x5xc-5mj7-9vvw）の修正を含む（前者は implicit flow 用で、本サイトの GitHub backend は元から非該当）。CSP の変更は不要（新しい接続先はオプトインの Turbo だけ）。 |
 
 ## システム変更履歴
 
@@ -818,7 +819,7 @@ my-blog/
 | 分類 | 技術 | バージョン | 用途 |
 | :--- | :--- | :--- | :--- |
 | SSG | Astro | v7.4.14 | 静的サイト生成 |
-| CMS | Decap CMS | v3.16.3 | コンテンツ管理 |
+| CMS | Decap CMS | v3.19.0 | コンテンツ管理 |
 | ホスティング | Cloudflare Pages | - | 静的配信 + Functions |
 | 認証 | GitHub OAuth App | - | CMS管理者認証 |
 | 画像処理 | sharp | v0.35.4 | 画像圧縮・回転・リサイズ |
@@ -1120,7 +1121,7 @@ return new Response(`
 | postMessage のオリジン検証 | callback.js は `expectedOrigin`（サーバーサイド算出）で `postMessage` の送信先を制限し、`event.origin` で受信元を検証する。ワイルドカード `"*"` は使用しない |
 | scope の最小化 | `public_repo,read:user` のみを要求し、不要な権限は取得しない。`repo` スコープ（プライベートリポジトリ含む全アクセス）は使用しない |
 | XSS 対策 | callback.js でトークン値をHTMLに埋め込む際に `toScriptStringLiteral()`（JSON.stringify で引用符込みリテラル化し `< > &`・U+2028/U+2029 を `\uXXXX` 化。SEC-39）を使い、スクリプト注入を防止する。admin/index.html では innerHTML を使用せず DOM API（createElement/textContent）で安全にDOM構築する |
-| CDN バージョン固定 | Decap CMS の CDN URL はキャレット範囲ではなく正確なバージョン（現行 `3.16.3`）を指定し、実配布物から再計算した SRI（`integrity`）と合わせてサプライチェーン攻撃のリスクを軽減する。3.16.3 dist に `.wasm`・`media_processing.enabled` はなく、管理画面 CSP に `wasm-unsafe-eval` は追加しない |
+| CDN バージョン固定 | Decap CMS の CDN URL はキャレット範囲ではなく正確なバージョン（現行 `3.19.0`）を指定し、実配布物から再計算した SRI（`integrity`）と合わせてサプライチェーン攻撃のリスクを軽減する。3.19.0 は遅延チャンクに WebP 用の wasm を同梱するが、読み込むのは `media_processing` を有効にしたときだけで本サイトは未使用のため、管理画面 CSP に `wasm-unsafe-eval` は追加しない |
 | コールバック応答の CSP | `frame-ancestors`・`form-action`・`base-uri` は `default-src` にフォールバックしないため個別に `'none'` を指定し、`charset=utf-8` を明示する（SEC-38）。Functions の応答には `public/_headers` が適用されない |
 | トークンの保管 | ブラウザの localStorage に保管される。XSS 対策として管理画面に `noindex` を設定し外部からのアクセスを制限する |
 
@@ -1378,7 +1379,7 @@ backend:
 
 1. Decap 読み込み前に `window.CMS_MANUAL_INIT = true` を設定し、`/admin/cms-env.js` を読み込む（`resolveCmsBackend(location)` を定義）。
 2. `CMS.registerPreviewStyle()` の後で `CMS.init({ config: { backend: window.resolveCmsBackend(window.location) } })` を1回呼ぶ。
-3. Decap は config.yml を読み込み、その上に init の config を deepmerge する（init 側が優先。3.16.3 CDN配布物で CMS_MANUAL_INIT・CMS.init と backend設定の動作をCMS実操作E2Eで確認済み）。
+3. Decap は config.yml を読み込み、その上に init の config を deepmerge する（init 側が優先。3.16.3・3.19.0 CDN配布物で CMS_MANUAL_INIT・CMS.init と backend設定の動作をCMS実操作E2Eで確認済み）。
 
 | 配信ホスト名 | branch | base_url |
 |:---|:---|:---|
@@ -2615,7 +2616,7 @@ SEC-40（Issue #132）。`npm audit` と Dependabot は npm 依存グラフと G
 
 | 名称 | 現在バージョン | 固定方法（箇所） | 最新確認方法 | EOL・サポート情報源 | 更新手順 | 自動判定 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Decap CMS（unpkg CDN） | 3.16.3 | 正確なバージョン＋SRI sha384＋`crossorigin="anonymous"`（`public/admin/index.html`） | npm registry `decap-cms` の `dist-tags.latest`、`/-/npm/v1/security/advisories/bulk`、CDN 実体の sha384 | 明文化された EOL ポリシーなし（コミュニティメンテの Netlify CMS フォーク）。上流の最終リリースからの経過日数を代替指標にする（`decaporg/decap-cms` Releases） | 4.11.4章 | 週次 |
+| Decap CMS（unpkg CDN） | 3.19.0 | 正確なバージョン＋SRI sha384＋`crossorigin="anonymous"`（`public/admin/index.html`） | npm registry `decap-cms` の `dist-tags.latest`、`/-/npm/v1/security/advisories/bulk`、CDN 実体の sha384 | 明文化された EOL ポリシーなし（コミュニティメンテの Netlify CMS フォーク）。上流の最終リリースからの経過日数を代替指標にする（`decaporg/decap-cms` Releases） | 4.11.4章 | 週次 |
 | GitHub Actions `actions/checkout` | v4.4.0（`ci.yml`）／v7.0.1（`dependency-freshness.yml`） | commit SHA＋`# vX.Y.Z` コメント（`ci.yml` は SEC-36 / Issue #117 項目3 で固定済み） | GitHub API `releases/latest` | 各リポジトリの Releases。実行ランタイム（Node）の非推奨告知は GitHub Changelog | Dependabot PR（staging 向け）をレビューしてマージ（SHA とバージョンコメントを同時に更新） | 週次＋Dependabot |
 | GitHub Actions `actions/setup-node` | v4.4.0（`ci.yml`）／v7.0.0（`dependency-freshness.yml`） | 同上 | 同上 | 同上 | 同上 | 週次＋Dependabot |
 | GitHub Actions `actions/upload-artifact` / `actions/download-artifact` | v7.0.1 / v8.0.1 | commit SHA＋バージョンコメント（`dependency-freshness.yml`） | 同上 | 同上 | 同上 | 週次＋Dependabot |
@@ -2655,7 +2656,7 @@ Actions のメジャー遅れを alert にしないのは、Dependabot が更新
 
 `public/admin/index.html` は Decap の内部 DOM を直接操作しているため、パッチ更新でもフル CMS E2E と 3 デバイスのエビデンス取得を必須とする。
 
-1. `feature/*` ブランチを staging から作成し、上流の CHANGELOG / Releases で破壊的変更と修正内容を確認する。3.16.3（2026-09-22）は editor performance 最適化、Notes pane 改善、GitLab 対応、release publish trigger 修正を含む。CMS_MANUAL_INIT / CMS.init・DOM カスタマイズへの影響を上流差分と実ブラウザE2Eで確認する
+1. `feature/*` ブランチを staging から作成し、上流の CHANGELOG / Releases で破壊的変更と修正内容を確認する。3.19.0（2026-12-03）は React 18/19 対応、OAuth・CSS の脆弱性修正、プレビュー・エントリ移動の修正を含む。CMS_MANUAL_INIT / CMS.init・DOM カスタマイズへの影響を上流差分と実ブラウザE2Eで確認する
 2. `public/admin/index.html` の `<script src="https://unpkg.com/decap-cms@X.Y.Z/dist/decap-cms.js">` を正確なバージョンに書き換える（`^` / `~` / 省略は禁止。SEC-03）
 3. SRI を再計算して `integrity` を更新する: `curl -sL https://unpkg.com/decap-cms@X.Y.Z/dist/decap-cms.js | openssl dgst -sha384 -binary | openssl base64 -A`（`sha384-` を前置。`crossorigin="anonymous"` は維持。SEC-12）。ハッシュを誤ると管理画面が起動しない
 4. `node scripts/check-dependency-freshness.mjs` を実行し、`SRI_MATCH` と `CDN_LATEST`（または意図した版）になることを確認する
@@ -2688,7 +2689,7 @@ Actions のメジャー遅れを alert にしないのは、Dependabot が更新
 
 ---
 
-**最終更新**: 2026年12月3日（v1.81）
+**最終更新**: 2026年12月8日（v1.82）
 
 
 ## 2026-10-25 npm依存のセキュリティ更新（Issue #170）
