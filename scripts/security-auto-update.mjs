@@ -42,8 +42,8 @@ export function updateLevel(from, to) {
 const pathName = (path) => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
 const nameOf = (path, entry) => entry.name || pathName(path);
 
-/** 配置だけで変わる目印を除いた中身。同じ版ならこれが一致するはず。 */
-function contentOf({ dev, optional, devOptional, peer, extraneous, ...rest }) {
+/** 配置や npm の版だけで変わる目印を除いた中身。同じ版ならこれが一致するはず（npm 10 は libc を消す）。 */
+function contentOf({ dev, optional, devOptional, peer, extraneous, libc, ...rest }) {
   return JSON.stringify(Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 

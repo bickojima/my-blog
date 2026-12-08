@@ -60,6 +60,7 @@ describe('inspectLockDiff', () => {
     expect(inspectLockDiff(to('2.0.0'), to('1.0.0-beta.1')).blockers).toHaveLength(1);
     expect(inspectLockDiff(to('2.0.0'), to('2.1.0-beta.1')).blockers).toHaveLength(1);
     expect(inspectLockDiff(to('1.0.0'), lock({ 'node_modules/a': pkg('1.0.0', { dev: true }) }, { dependencies: { d: '^1' } })).blockers).toEqual([]);
+    expect(inspectLockDiff(lock({ 'node_modules/a': pkg('1.0.0', { libc: ['glibc'] }) }), lock({ 'node_modules/a': pkg('1.0.0') })).blockers).toEqual([]);
     for (const key of ['dependencies', 'devDependencies']) {
       const direct = (v) => lock({ 'node_modules/a': pkg(v) }, { [key]: { a: '*' } });
       expect(inspectLockDiff(direct('1.0.0'), direct('2.0.0')).blockers).toHaveLength(1);

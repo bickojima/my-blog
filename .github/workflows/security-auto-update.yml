@@ -41,10 +41,14 @@ jobs:
           age=$(( $(date +%s) - $(date -d "${date}" +%s) ))
           echo "main ${sha} Cloudflare Pages: ${conclusion:-未完了}（${age}秒前）"
           case "${conclusion}" in
-            success|neutral|skipped) ;;
+            success) ;;
             '') [ "${age}" -lt 3600 ] || { echo '::error::main の Cloudflare Pages デプロイが1時間たっても終わっていない'; exit 1; } ;;
             *) echo "::error::main の Cloudflare Pages デプロイが ${conclusion}"; exit 1 ;;
           esac
+          for path in / /admin/ /rss.xml; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 10 --retry-all-errors --max-time 30 "https://reiwa.casa${path}" || true)"
+            [ "${code}" = '200' ] || { echo "::error::https://reiwa.casa${path} が HTTP ${code}"; exit 1; }
+          done
 
   plan:
     if: github.ref == 'refs/heads/main'
@@ -229,8 +233,9 @@ jobs:
           MD_SHA256: ${{ needs.plan.outputs.md_sha256 }}
           RESULTS: production-health=${{ needs.production-health.result }} plan=${{ needs.plan.result }} verify=${{ needs.verify.result }} release-staging=${{ needs.release-staging.result }} release-main=${{ needs.release-main.result }}
         run: |
-          title='[security-auto-update] npm の脆弱性に要対応があります'
+          title='[security-auto-update] npm 脆弱性の自動更新に要対応があります'
           if [ -f plan/plan.md ] && echo "${MD_SHA256}  plan/plan.md" | sha256sum -c -; then cat plan/plan.md > body.md; else echo '計画を作れませんでした（脆弱性の有無は判定できていません）。' > body.md; fi
+          case "${RESULTS}" in *production-health=failure*) { echo; echo '**本番サイトのデプロイまたは応答に異常があります**（production-health のログを確認）。'; } >> body.md ;; esac
           { echo; echo "ジョブ: ${RESULTS}"; echo "実行: ${RUN_URL}"; } >> body.md
           number="$(gh issue list --state open --limit 200 --json number,title --jq "map(select(.title == \"${title}\")) | .[0].number // empty")"
           if [ -n "${number}" ]; then
