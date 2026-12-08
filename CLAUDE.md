@@ -54,6 +54,7 @@ public/
 
 scripts/
 ├── normalize-images.mjs     # prebuild: EXIF正規化 + リサイズ
+├── security-auto-update.mjs / security-auto-update-release.sh  # npm脆弱性の自動更新（SEC-43、毎日のワークフローから実行。staging・mainへ自動反映）
 ├── check-dependency-freshness.mjs  # npm管理外依存の鮮度・EOL判定（SEC-40、週次ワークフローから実行）
 ├── organize-posts.mjs       # prebuild: 記事ファイル整理 + url-map.json生成
 └── lib/safe-frontmatter.mjs # frontmatterはYAMLのみ解析（`---js`等は評価せず拒否。Bug #52）

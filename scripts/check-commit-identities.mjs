@@ -7,6 +7,7 @@ const ALLOWED_IDENTITIES = new Set([
   'bickojima\u0000bickojima@users.noreply.github.com',
   'GitHub\u0000noreply@github.com',
   'dependabot[bot]\u000049699333+dependabot[bot]@users.noreply.github.com',
+  'github-actions[bot]\u000041898282+github-actions[bot]@users.noreply.github.com',
 ]);
 const SHA_PATTERN = /^[0-9a-f]{40}$/i;
 

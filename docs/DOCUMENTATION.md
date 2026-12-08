@@ -90,6 +90,7 @@
 | 1.80 | 2026-09-24 | Issue #162: リリースPR #161（head=staging）のマージで`delete_branch_on_merge=true`によりstagingが自動削除された事故（復旧済み、#155コメントに記録）の恒久対策として、GitHubリポジトリruleset `protect-main-staging`（id `23934351`）を作成・有効化した。対象は`refs/heads/main`・`refs/heads/staging`、ルールは`deletion`（削除禁止）・`non_fast_forward`（force push禁止）、bypass対象なし。必須ステータスチェックは設定しない（Decap CMSの直接コミットを妨げないため、Issue #128と同じ判断）。使い捨てブランチによる自己テスト（削除push拒否・force push拒否・GitHub Contents APIによるfast-forwardコミット成功・`delete_branch_on_merge=true`下でのPR #164〔テスト用〕マージ後もhead残存）を実施し、`delete_branch_on_merge`を再度`true`に戻した。4.6.7章に緊急時の履歴修復手順（所有者承認→ruleset一時disabled→`--force-with-lease`→active復帰→自己テスト再実行）を追加。4.5章にBug #56を5 Whysとともに追記（再発防止テストはリポジトリ設定のためコード化不可、ruleset自己テストで代替）。テスト件数変更なし（765 Vitest）。 |
 | 1.81 | 2026-12-03 | 端末監視（agent-rules#14）が検知した npm の脆弱性3件（cross-spawn critical〔GHSA-ghv9-86vm-4v8m、devDependency serve 経由〕、astro〔GHSA-mh32-jxcr-mh9f / GHSA-r3h5-4585-7x3w〕、fast-xml-parser〔GHSA-474x-hrwr-fgx4 / GHSA-7cfw-w2rf-f3jc、@astrojs/rss 経由〕）を `npm audit fix --package-lock-only` で解消（astro 7.3.3→7.4.14、cross-spawn 7.0.6→7.1.2、fast-xml-parser 5.11.1→5.12.1。package.json の依存宣言は変更なし。astro 7.4 に伴う推移依存の変動は版変更92件・追加17件・削除32件〔esbuild 一式の削除、devalue 5→6・p-queue 9→10 などのメジャー更新、vite 8.3.5→8.4.1 を含む〕。削除された esbuild 等をリポ内コードは直接 import していない）。astro 7.4 系は engines.node `>=22.23.4` を要求し CLI が版を照合して終了するため、`.nvmrc`（22.23.2）のままでは Cloudflare Pages のビルドが失敗することを提示前レビューで検出（Bug #57、5 Whys は4.5章）。node-build 定義の存在と公開からの猶予14日超過（2026-11-11公開）を確認のうえ `.nvmrc`・`engines` を 22.23.5 へ更新。Node 22.23.2 で `Node.js v22.23.2 is not supported by Astro!` の失敗を再現し、22.23.5 で `npm run build` 成功、staging（旧依存・Node 22.23.2）とのビルド生成物 `dist/` の差分0件を確認。再発防止に `tests/node-engines.test.mjs`（31件）を追加。Vitest 765→796件 |
 | 1.82 | 2026-12-08 | Issue #178: Decap CMS を 3.16.3 → 3.19.0 へ更新（SRI 再計算）。3.19.0 は OAuth コールバック検証（GHSA-h6vp-4qr8-gvh5）とエントリカード画像の CSS 混入（GHSA-x5xc-5mj7-9vvw）の修正を含む（前者は implicit flow 用で、本サイトの GitHub backend は元から非該当）。CSP の変更は不要（新しい接続先はオプトインの Turbo だけ）。 |
+| 1.83 | 2026-12-08 | Issue #179: SEC-43 として npm 依存の脆弱性自動更新を追加（4.11.8章）。Dependabot alerts がリポジトリ設定で無効だったため、4.11.6章の記述を実態に合わせた。QA: `docs/qa-2026-12-08-issue179.md`。 |
 
 ## システム変更履歴
 
@@ -576,6 +577,7 @@ robots.txtは`src/pages/robots.txt.ts`がビルド時に生成し、`CF_PAGES_BR
 | SEC-40 | npm管理外依存の鮮度・EOL監視: npm audit / Dependabot の対象外である依存（CDN の `<script>`、GitHub Actions、Node.js のバージョン宣言、Cloudflare Pages ビルド環境）を棚卸しし、最新版との差・EOL・SRI 実体一致・既知脆弱性を週次で機械判定して結果 JSON に記録する。alert は Issue 起票とジョブ失敗で通知し、判定ロジックはネットワーク非依存のテストで検証する。Node.js は最新パッチの公開から `nodePatchGraceDays`（既定14日）未満なら `NODE_PATCH_BEHIND`（warning）ではなく `NODE_PATCH_TOO_NEW`（情報記録のみ）とし、Cloudflare Pages の node-build (asdf) が公開直後のパッチに未対応な期間を誤って「更新すべき遅れ」と判定しないようにする（Bug #55） | `scripts/check-dependency-freshness.mjs`, `scripts/dependency-freshness.config.json`, `.github/workflows/dependency-freshness.yml`, `.github/dependabot.yml` | 対応Issue: #132, #153, #154。Decap CMS が 3.10.0 のまま 6 マイナー遅れていたことに監査まで気づけなかった再発防止に加え、Node.js 22.23.3 が node-build 未対応で Pages ビルドを壊した再発防止。運用手順は 4.11章 |
 | SEC-41 | 管理画面CSPで Cloudflare Insights beacon を許可しない: `/admin/*` の `script-src` / `connect-src` に外部解析ホストを追加せず、実ホストのCMS操作で他のCSP違反・機能エラーが観測されないことを確認する | `public/_headers`, `tests/fuzz-validation.test.mjs`, `evidence/2026-09-23/issue130-review/` | 対応Issue: #130。実ホスト証跡はproduction/staging・PC/iPad/iPhone、OAuth/GitHub APIモック、保存要求branchの確認を含む。検証対象操作の範囲を超える一般的無影響の主張はしない |
 | SEC-42 | main/staging に新しく入るコミットの author と committer を固定 allowlist で検査する。PR は base..head、通常 push は before..head を検査し、force-push または before SHA を取得できない場合は新 HEAD の全履歴を検査する。不許可値はログへ出さない | `.github/workflows/ci.yml`, `scripts/check-commit-identities.mjs` | tbi、従来の bickojima noreply、GitHub Web、Dependabot bot の定義済み identity tuple のみ許可する |
+| SEC-43 | npm 依存の脆弱性自動更新: 毎日 `npm audit` を行い、パッチ・マイナーで直せるものを検証のうえ staging・main へ反映する。更新後のコードを動かすジョブは読み取り権限のみ、書き込み権限を持つジョブはパッケージのコードを実行しない | `.github/workflows/security-auto-update.yml`、`scripts/security-auto-update.mjs`、`scripts/security-auto-update-release.sh`、`tests/security-auto-update.test.mjs` | 対応Issue: #179。4.11.8章 |
 | SEC-127A（仮ID・マージ時採番調整） | 環境固有値をファイルに置かない: main / staging で値が異なる設定（SITE_URL、robots.txt、CMS の backend.branch / base_url）をリポジトリのファイルに書かず、ビルド時は `src/lib/site-env.mjs`、実行時は `public/admin/cms-env.js` の1か所から導出する。本番値になるのは `CF_PAGES_BRANCH === 'main'`（ビルド）／ホスト名 `reiwa.casa` 完全一致（CMS）のときだけで、未設定・未知の値はすべて staging 値（検索除外・staging への書き込み）に倒す。config.yml に branch / base_url、`public/robots.txt`、SITE_URL のリテラルを置かないことを静的テストで固定する | `src/lib/site-env.mjs`, `src/pages/robots.txt.ts`, `astro.config.mjs`, `public/admin/cms-env.js`, `public/admin/index.html`, `public/admin/config.yml` | 対応Issue: #127（#117 項目15 と同根）。どちら向きのマージでも相手の値が持ち込まれない（差分がそもそも存在しない）。Decap は config.yml の上に `CMS.init({config})` を deepmerge し init 側が優先（3.16.3 配布物で確認） |
 
 
@@ -2678,7 +2680,7 @@ Actions のメジャー遅れを alert にしないのは、Dependabot が更新
 | 対象 | 検知 | 更新 |
 | :--- | :--- | :--- |
 | GitHub Actions | Dependabot（`.github/dependabot.yml`、`github-actions`、毎週月曜 JST、`target-branch: staging`）＋週次ジョブの記録 | Dependabot PR を staging でレビュー・マージ（SHA 固定の場合は SHA とコメントを同時更新） |
-| npm 依存 | `npm audit` と GitHub の Dependabot alerts（リポジトリ設定） | 手動で staging に更新 PR（Dependabot の npm バージョン更新 PR は現状使わない） |
+| npm 依存 | `npm audit`（毎日、4.11.8章）。Dependabot alerts はリポジトリ設定で無効（2026-12-08 に確認） | 脆弱性はパッチ・マイナーを自動反映（4.11.8章）。メジャーと通常更新は手動で staging に更新 PR |
 | CDN（Decap CMS） | 週次ジョブ（Dependabot は `<script src>` を扱えない） | 4.11.4章 |
 | Node.js・Cloudflare Pages | 週次ジョブ（EOL・パッチ遅れ・不一致・手動確認期限） | 4.11.5章 |
 
@@ -2687,9 +2689,28 @@ Actions のメジャー遅れを alert にしないのは、Dependabot が更新
 - **週次**（自動）: 上記ジョブ。alert は起票された Issue で追跡し、対処後にクローズする
 - **四半期**（1・4・7・10 月の第 1 週、手動）: 直近の `latest.json`（artifact）で warning を棚卸しし、解消するか残す理由を Issue に記録する。Cloudflare Pages ビルド環境を確認して `lastReviewed` を更新する。棚卸し表（4.11.1章）に新しい npm 管理外依存が増えていないかを確認する（新しい CDN スクリプトは `public/`・`src/` を走査して自動で対象になる）
 
+
+### 4.11.8 npm 脆弱性の自動更新（SEC-43）
+
+`.github/workflows/security-auto-update.yml` が毎日 07:23 JST（GitHub の都合で遅れることがある）に動く。所有者決定は `docs/qa-2026-12-08-issue179.md`。4.6章のローカル E2E・`verify-comprehensive` の必須条件は、この自動更新に限り下の検証で代える（所有者決定）。
+
+| 段 | 内容 |
+| :--- | :--- |
+| plan | main の lockfile を `npm audit`。脆弱性があれば `npm audit fix --package-lock-only` で候補を作り、差分を検査する |
+| verify | 候補の lockfile を staging・main それぞれの木に当て、`npm ci --ignore-scripts`・`npm test`・`build:raw`・E2E 全件 |
+| release-staging → release-main | `package-lock.json` だけをコミットして push。Cloudflare Pages の成功と `/`・`/admin/`・`/rss.xml` の 200 を確かめてから次へ進む |
+| notify | 自動で直せない・処理に失敗したとき、Issue `[security-auto-update] …` を1件だけ起票・更新し、ジョブを失敗させる（GitHub の失敗メール） |
+
+- **自動で入れる条件**: 直接依存と脆弱性のあるパッケージはパッチ・マイナーだけ（0.x のマイナーはメジャー扱い）。連動して動く推移的依存は版の上げ幅を問わない。すべて npm 公式レジストリ・sha512 あり・公開から6時間以上・install スクリプトの追加なし。
+- **自動で入れない**: メジャー、修正版なし、main と staging の `package.json` の不一致、検証の失敗、検証中にブランチが進んだとき（翌日やり直す）。Decap CMS・Node.js・GitHub Actions は対象外（4.11.4〜4.11.6章）。
+- **切り戻しはしない**。戻すときは該当コミットを revert する。
+- **手動実行**: Actions の「Run workflow」（main）。既定は検証までで、`release` を付けたときだけ反映する。
+- **止め方**: `gh workflow disable security-auto-update.yml`。公開リポジトリの定期実行は60日間コミットが無いと GitHub が自動で止める。
+- **残る危険**: 6時間を過ぎて発覚する乗っ取り版は入りうる。E2E は GitHub をモックするため、実際の OAuth ログインは確かめていない。
+
 ---
 
-**最終更新**: 2026年12月8日（v1.82）
+**最終更新**: 2026年12月8日（v1.83）
 
 
 ## 2026-10-25 npm依存のセキュリティ更新（Issue #170）
