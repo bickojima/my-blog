@@ -38,6 +38,7 @@ Astro + Decap CMS によるブログサイト。Cloudflare Pages でホスティ
 | 1.29 | 2026-09-24 | Issue #154: Cloudflare Pages ビルド環境の残っていた未確認項目（Build system version 等）をダッシュボードのスクリーンショットで確認し、`scripts/dependency-freshness.config.json` の手動確認項目を全て `reviewed` に更新（`unverified` 空）。依存鮮度チェック実行で該当項目の warning が解消したことを確認。Vitest 765件（変更なし） |
 | 1.30 | 2026-09-24 | Issue #162: staging自動削除事故（Bug #56、リリースPR #161マージ時に`delete_branch_on_merge`で発生、復旧済み）の恒久対策としてGitHubリポジトリruleset `protect-main-staging`を作成・有効化（main/staging の削除・force push禁止）。自己テストで削除・force push拒否とCMS相当コミットの成功、リリースPRマージ後のhead残存を確認。Vitest 765件（変更なし） |
 | 1.31 | 2026-12-03 | npm の脆弱性3件（cross-spawn critical ほか）を lockfile 更新で解消し、astro 7.4.14 の要求に合わせ Node.js を 22.23.5 へ更新（Bug #57）。`tests/node-engines.test.mjs` を追加。Vitest 796件 |
+| 1.32 | 2026-12-08 | Issue #178: Decap CMS を 3.16.3 → 3.19.0 へ更新（SRI 再計算）。3.19.0 は OAuth コールバック検証（GHSA-h6vp-4qr8-gvh5）とエントリカード画像の CSS 混入（GHSA-x5xc-5mj7-9vvw）の修正を含む（前者は本サイト非該当） |
 
 詳細なシステム変更履歴は [DOCUMENTATION.md](docs/DOCUMENTATION.md) を参照。
 
@@ -49,7 +50,7 @@ Astro + Decap CMS によるブログサイト。Cloudflare Pages でホスティ
 - **テストURL**: https://staging.reiwa.casa（`staging` ブランチ）
 - **管理画面**: https://reiwa.casa/admin（テスト: https://staging.reiwa.casa/admin）
 - **認証方式**: GitHub OAuth（本番・テスト各環境に専用OAuth App）
-- **CMS**: Decap CMS v3.16.3
+- **CMS**: Decap CMS v3.19.0
 
 アプリ案内（FR-29）: `/playwright-home/` と `/playwright-home-privacy/`。
 CMSの固定ページ（`src/content/pages/`）で管理する。`noindex: true` の固定ページはヘッダーナビにも表示しない。要件・Google登録値は [QA記録](docs/qa-2026-09-09-otp-app-pages.md)。
