@@ -39,6 +39,7 @@ Astro + Decap CMS によるブログサイト。Cloudflare Pages でホスティ
 | 1.30 | 2026-09-24 | Issue #162: staging自動削除事故（Bug #56、リリースPR #161マージ時に`delete_branch_on_merge`で発生、復旧済み）の恒久対策としてGitHubリポジトリruleset `protect-main-staging`を作成・有効化（main/staging の削除・force push禁止）。自己テストで削除・force push拒否とCMS相当コミットの成功、リリースPRマージ後のhead残存を確認。Vitest 765件（変更なし） |
 | 1.31 | 2026-12-03 | npm の脆弱性3件（cross-spawn critical ほか）を lockfile 更新で解消し、astro 7.4.14 の要求に合わせ Node.js を 22.23.5 へ更新（Bug #57）。`tests/node-engines.test.mjs` を追加。Vitest 796件 |
 | 1.32 | 2026-12-08 | Issue #178: Decap CMS を 3.16.3 → 3.19.0 へ更新（SRI 再計算）。3.19.0 は OAuth コールバック検証（GHSA-h6vp-4qr8-gvh5）とエントリカード画像の CSS 混入（GHSA-x5xc-5mj7-9vvw）の修正を含む（前者は本サイト非該当） |
+| 1.33 | 2026-12-08 | Issue #179: Node.js 26.14.0・Playwright 1.65.0 へ更新。npm 脆弱性の自動更新と版揃え（playwright-home で実行、SEC-43）を追加 |
 
 詳細なシステム変更履歴は [DOCUMENTATION.md](docs/DOCUMENTATION.md) を参照。
 
