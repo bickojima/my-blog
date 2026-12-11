@@ -40,6 +40,7 @@ Astro + Decap CMS によるブログサイト。Cloudflare Pages でホスティ
 | 1.31 | 2026-12-03 | npm の脆弱性3件（cross-spawn critical ほか）を lockfile 更新で解消し、astro 7.4.14 の要求に合わせ Node.js を 22.23.5 へ更新（Bug #57）。`tests/node-engines.test.mjs` を追加。Vitest 796件 |
 | 1.32 | 2026-12-08 | Issue #178: Decap CMS を 3.16.3 → 3.19.0 へ更新（SRI 再計算）。3.19.0 は OAuth コールバック検証（GHSA-h6vp-4qr8-gvh5）とエントリカード画像の CSS 混入（GHSA-x5xc-5mj7-9vvw）の修正を含む（前者は本サイト非該当） |
 | 1.33 | 2026-12-08 | Issue #179: Node.js 26.14.0・Playwright 1.65.0 へ更新。npm 脆弱性の自動更新と版揃え（playwright-home で実行、SEC-43）を追加 |
+| 1.34 | 2026-12-11 | css-what の脆弱性（astro → svgo 経由、moderate 4件）を `overrides` で 8.1.0 以上に上げて解消。QA: `docs/qa-2026-12-11-css-what.md` |
 
 詳細なシステム変更履歴は [DOCUMENTATION.md](docs/DOCUMENTATION.md) を参照。
 

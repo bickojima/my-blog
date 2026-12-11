@@ -240,3 +240,31 @@ describe('<script> 埋め込み値は JSON.stringify リテラルで出力する
     expect(new Function(`return ${literalOf(html, 'expectedOrigin')};`)()).toBe('https://staging.reiwa.casa');
   });
 });
+
+describe('css-what は修正済みの 8.1.0 以上に固定する（astro → svgo 経由、2026-12-11）', () => {
+  // GHSA-4x64-245j-54h4 / GHSA-2xp8-p559-r942 / GHSA-9j36-46c5-8qff（moderate）。7.x に修正が無く、
+  // svgo 4 と css-select 6 が ^7 を要求するため overrides で上げる。経緯: docs/qa-2026-12-11-css-what.md
+  const atLeast = (version, min) => {
+    const [a, b] = [version, min].map((v) => v.split('.').map(Number));
+    for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i] > b[i];
+    return true;
+  };
+
+  it('lockfile に 8.1.0 未満の css-what が残らない', () => {
+    const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+    const versions = Object.entries(lock.packages).filter(([name]) => /(^|\/)node_modules\/css-what$/.test(name)).map(([, p]) => p.version);
+    expect(versions.length).toBeGreaterThan(0);
+    expect(versions.filter((v) => !atLeast(v, '8.1.0'))).toEqual([]);
+    expect(atLeast('7.0.0', '8.1.0')).toBe(false);
+  });
+
+  it('svgo のセレクタ処理（クラス・子孫・属性・擬似クラス）が動く', async () => {
+    const { optimize } = await import('svgo');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:red}g>.b{stroke:blue}rect[width="3"]{opacity:.5}.a:hover{fill:green}</style>'
+      + '<g><rect class="a" width="1" height="1"/><rect class="b" width="2" height="1"/><rect width="3" height="1"/></g></svg>';
+    const { data } = optimize(svg, { plugins: [{ name: 'inlineStyles', params: { onlyMatchedOnce: false } }] });
+    expect(data).toMatch(/<rect[^>]*width="2"[^>]*style="stroke:blue"/);
+    expect(data).toMatch(/<rect[^>]*width="3"[^>]*style="opacity:\.5"/);
+    expect(data).toContain('.a:hover{fill:green}');
+  });
+});
