@@ -578,7 +578,7 @@ robots.txtは`src/pages/robots.txt.ts`がビルド時に生成し、`CF_PAGES_BR
 | SEC-40 | npm管理外依存の鮮度・EOL監視: npm audit / Dependabot の対象外である依存（CDN の `<script>`、GitHub Actions、Node.js のバージョン宣言、Cloudflare Pages ビルド環境）を棚卸しし、最新版との差・EOL・SRI 実体一致・既知脆弱性を週次で機械判定して結果 JSON に記録する。alert は Issue 起票とジョブ失敗で通知し、判定ロジックはネットワーク非依存のテストで検証する。Node.js は最新パッチの公開から `nodePatchGraceDays`（既定14日）未満なら `NODE_PATCH_BEHIND`（warning）ではなく `NODE_PATCH_TOO_NEW`（情報記録のみ）とし、Cloudflare Pages の node-build (asdf) が公開直後のパッチに未対応な期間を誤って「更新すべき遅れ」と判定しないようにする（Bug #55） | `scripts/check-dependency-freshness.mjs`, `scripts/dependency-freshness.config.json`, `.github/workflows/dependency-freshness.yml`, `.github/dependabot.yml` | 対応Issue: #132, #153, #154。Decap CMS が 3.10.0 のまま 6 マイナー遅れていたことに監査まで気づけなかった再発防止に加え、Node.js 22.23.3 が node-build 未対応で Pages ビルドを壊した再発防止。運用手順は 4.11章 |
 | SEC-41 | 管理画面CSPで Cloudflare Insights beacon を許可しない: `/admin/*` の `script-src` / `connect-src` に外部解析ホストを追加せず、実ホストのCMS操作で他のCSP違反・機能エラーが観測されないことを確認する | `public/_headers`, `tests/fuzz-validation.test.mjs`, `evidence/2026-09-23/issue130-review/` | 対応Issue: #130。実ホスト証跡はproduction/staging・PC/iPad/iPhone、OAuth/GitHub APIモック、保存要求branchの確認を含む。検証対象操作の範囲を超える一般的無影響の主張はしない |
 | SEC-42 | main/staging に新しく入るコミットの author と committer を固定 allowlist で検査する。PR は base..head、通常 push は before..head を検査し、force-push または before SHA を取得できない場合は新 HEAD の全履歴を検査する。不許可値はログへ出さない | `.github/workflows/ci.yml`, `scripts/check-commit-identities.mjs` | tbi、従来の bickojima noreply、GitHub Web、Dependabot bot の定義済み identity tuple のみ許可する |
-| SEC-43 | npm 依存の脆弱性自動更新: 毎日 `npm audit` を行い、パッチ・マイナーで直せるものを E2E まで検証して staging・main へ反映する。更新後のコードは、資格情報を読めない囲いの中で動かす | playwright-home の `scripts/my-blog-security-update.js` | 対応Issue: #179。4.11.8章 |
+| SEC-43 | npm 依存の脆弱性自動更新: 毎日 `npm audit` を行い、E2E まで検証して staging・main へ反映する。更新後のコードは、資格情報を読めない囲いの中で動かす | playwright-home の `scripts/my-blog-security-update.js` | 対応Issue: #179。4.11.8章 |
 | SEC-127A（仮ID・マージ時採番調整） | 環境固有値をファイルに置かない: main / staging で値が異なる設定（SITE_URL、robots.txt、CMS の backend.branch / base_url）をリポジトリのファイルに書かず、ビルド時は `src/lib/site-env.mjs`、実行時は `public/admin/cms-env.js` の1か所から導出する。本番値になるのは `CF_PAGES_BRANCH === 'main'`（ビルド）／ホスト名 `reiwa.casa` 完全一致（CMS）のときだけで、未設定・未知の値はすべて staging 値（検索除外・staging への書き込み）に倒す。config.yml に branch / base_url、`public/robots.txt`、SITE_URL のリテラルを置かないことを静的テストで固定する | `src/lib/site-env.mjs`, `src/pages/robots.txt.ts`, `astro.config.mjs`, `public/admin/cms-env.js`, `public/admin/index.html`, `public/admin/config.yml` | 対応Issue: #127（#117 項目15 と同根）。どちら向きのマージでも相手の値が持ち込まれない（差分がそもそも存在しない）。Decap は config.yml の上に `CMS.init({config})` を deepmerge し init 側が優先（3.16.3 配布物で確認） |
 
 
@@ -2699,7 +2699,7 @@ Actions のメジャー遅れを alert にしないのは、Dependabot が更新
 
 Mac mini の playwright-home が毎日 10:05 JST に実行する（`scripts/my-blog-security-update.js`。手順・停止方法は playwright-home の `docs/operations-updates.md`）。このリポジトリに自動化コードは置かない。
 
-- **脆弱性**: `npm audit` で見つかり、パッチ・マイナーで直せるものを直す。公開から6時間未満の版、メジャー、修正版なしは自動で入れない。
+- **脆弱性**: `npm audit` で見つかったものを直す。パッチ・マイナーで直るものを先に出し、無ければ脆弱なパッケージだけをメジャー更新か `overrides` で上げる（所有者決定 2026-12-11）。公開から6時間未満の版は翌日に回し、修正版が無いものは通知する。
 - **版揃え**: 脆弱性の更新が無い日に、Node.js（`.nvmrc`・`engines`）と Playwright（`package.json` で完全固定）を playwright-home の版へ上げる。下げない。版の違いは通知しない。
 - **検証と反映**: staging・main それぞれの木で単体テスト・ビルド・E2E 全件を通し、staging へ push → Cloudflare Pages・CI・URL を確認 → main。4.6章のローカル E2E・`verify-comprehensive` の必須条件は、この自動更新に限りこの検証で代える。
 - **通知**: 失敗と、自動で直せないものだけメールする。切り戻しはしない（戻すときは該当コミットを revert）。
